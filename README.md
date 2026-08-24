@@ -66,4 +66,3 @@ class Plugin:
 
 
 ---
-*This is for informational purposes only. For medical advice or diagnosis, consult a professional. AI responses may include mistakes.*
