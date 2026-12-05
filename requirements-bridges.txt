@@ -1,0 +1,4 @@
+# Official bot/API integrations; do not install on embedded nodes.
+python-telegram-bot
+discord.py
+httpx
