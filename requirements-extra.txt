@@ -1,0 +1,18 @@
+# Optional production and media integrations. Install only when needed.
+-r requirements.txt
+# PostgreSQL
+psycopg[binary]
+# Cache, background tasks and live events
+redis
+celery
+# Object storage (S3-compatible)
+boto3
+# Metadata, MIME detection and media processing
+filetype
+mutagen
+ffmpeg-python
+# Structured logging and metrics
+structlog
+prometheus-client
+# Search service
+opensearch-py
