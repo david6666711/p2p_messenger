@@ -1,0 +1,23 @@
+# VORTEX Social: planned web application stack (Python 3.11+ recommended).
+# The existing vortex.node uses only the standard library.
+# Install: python -m pip install -r requirements.txt
+# These are direct dependencies, not a tested version lock.
+fastapi
+uvicorn
+websockets
+jinja2
+python-multipart
+sqlalchemy
+alembic
+aiosqlite
+pydantic-settings
+argon2-cffi
+cryptography
+PyJWT
+Pillow
+bleach
+markdown-it-py
+httpx
+itsdangerous
+slowapi
+email-validator
