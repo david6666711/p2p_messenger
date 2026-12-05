@@ -1,0 +1,17 @@
+# Optional network and sync development dependencies.
+aioquic
+aiortc
+aiohttp
+zeroconf
+PyNaCl
+pycrdt
+msgpack
+cbor2
+zstandard
+networkx
+anyio
+aiosqlite
+paho-mqtt
+protobuf
+orjson
+dnspython
