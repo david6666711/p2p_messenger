@@ -71,18 +71,17 @@ def open_workspace(app):
     ttk.Combobox(searchrow, textvariable=kind, values=["video","image","audio"], state="readonly", width=10).pack(side="left", padx=5)
     status = tk.StringVar(value="Готово. Поиск Commons не требует ключа.")
     results = []
-    tree = ttk.Treeview(panel, columns=("kind","title","license","size"), show="headings", selectmode="extended")
+    body = ttk.Frame(panel)
+    tree = ttk.Treeview(body, columns=("kind","title","license","size"), show="headings", selectmode="extended")
     for col, title, width in [("kind","Тип",70),("title","Материал",440),("license","Лицензия",130),("size","МБ",65)]:
         tree.heading(col, text=title)
         tree.column(col, width=width, stretch=col=="title")
-    body = ttk.Frame(panel)
-    body.pack(fill="both", expand=True)
-    # Tree is packed into its parent, with a scrollbar alongside in panel.
-    tree.pack(fill="both", expand=True, in_=body, side="left")
+    tree.pack(fill="both", expand=True, side="left")
     scroll = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
     scroll.pack(side="right",fill="y");tree.configure(yscrollcommand=scroll.set)
-    ttk.Label(panel, text="Лицензии: CC0 / Public domain / CC BY. Проверяй карточку оригинала. Источники записываются в CREDITS.txt.",
-              wraplength=950).pack(anchor="w", pady=5)
+    rights = ttk.Label(panel, text="Лицензии: CC0 / Public domain / CC BY. Проверяй карточку оригинала. Источники записываются в CREDITS.txt.",
+              wraplength=950)
+    rights.pack(anchor="w", pady=5)
     tk.Label(panel, textvariable=status, fg="#35d4ff", bg="#1d2438", wraplength=950, justify="left").pack(fill="x", pady=5)
     buttons = []
     q = queue.Queue()
@@ -143,7 +142,7 @@ def open_workspace(app):
                         paths,audio,root=data;import_files(paths,audio);status.set("Импортировано. Источники: "+str(root))
                     elif mode=="plan":
                         paths,audio,root,plan=data;import_files(paths,audio)
-                        w.destroy();app.ai_review(plan);return
+                        w.destroy();app.status.config(text="AI Studio: источники в "+str(root));app.ai_review(plan);return
                     return
             except queue.Empty:
                 w.after(100,poll)
@@ -226,4 +225,5 @@ def open_workspace(app):
     add(row,"Открыть источник",source)
     add(row,"Загрузить выбранное",download_selected)
     add(row,"▶ Автопроизводство",auto,True)
+    body.pack(fill="both", expand=True, before=rights)
     w.protocol("WM_DELETE_WINDOW",lambda:None if pending else w.destroy())

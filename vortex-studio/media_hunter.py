@@ -96,7 +96,6 @@ def queries(provider, model, key, brief):
               "for Wikimedia Commons: video footage, still image, and music or sound. "
               "Do not invent URLs. Return only JSON with keys video, image, audio. User brief: " + brief[:4000])
     raw = ai_director.request(provider, model, key, prompt, max_tokens=500).strip()
-    raw = re.sub(r"^\\x60\\x60\\x60(?:json)?\s*|\s*\\x60\\x60\\x60$", "", raw, flags=re.I)
     # Strip ordinary Markdown fences too.
     if raw.startswith(chr(96)*3):
         raw = raw.split("\n",1)[-1].rsplit(chr(96)*3,1)[0].strip()
@@ -118,7 +117,8 @@ def new_session():
 
 def download(asset, root):
     root = Path(root)
-    dest = root / (uuid.uuid4().hex[:10] + EXT[asset.mime])
+    name = re.sub(r"[^\w -]", "_", Path(asset.title.removeprefix("File:")).stem, flags=re.UNICODE).strip(" ._")[:65] or asset.kind
+    dest = root / (uuid.uuid4().hex[:8] + "_" + name + EXT[asset.mime])
     try:
         dest.write_bytes(fetch(asset.url, "upload.wikimedia.org", min(LIMIT, asset.size + 1024*1024)))
         if asset.kind == "image":
