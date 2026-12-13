@@ -127,6 +127,8 @@ def sign_in(profile=None):
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         result={}
         class Callback(BaseHTTPRequestHandler):
+            def setup(self):
+                self.request.settimeout(8);super().setup()
             def log_message(self,*a):pass
             def do_GET(self):
                 parsed=up.urlsplit(self.path);q=up.parse_qs(parsed.query)
@@ -167,7 +169,7 @@ def summary():
     with _lock:
         _load()
         p=_profiles.get(_active,{})
-        return {"connected":bool(p.get("access_token")),"plan":PERMISSION in p.get("scopes",[]),
+        return {"profile_id":_active,"connected":bool(p.get("access_token")),"plan":PERMISSION in p.get("scopes",[]),
                 "account":p.get("email") or "ChatGPT","secure_storage":_vault() is not None}
 
 def profiles():

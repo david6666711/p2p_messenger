@@ -25,6 +25,8 @@ class Bridge:
         self.token=secrets.token_urlsafe(48);vlog.remember_secret(self.token)
         bridge=self
         class Handler(BaseHTTPRequestHandler):
+            def setup(self):
+                self.request.settimeout(8);super().setup()
             def log_message(self,*a):pass
             def reply(self,status,obj):
                 data=json.dumps(obj,ensure_ascii=False).encode()
@@ -32,7 +34,7 @@ class Bridge:
                 try:self.wfile.write(data)
                 except OSError:pass
             def do_POST(self):
-                if self.path!="/request" or self.headers.get("Origin") or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+(bridge.token or "")):
+                if not bridge.token or self.path!="/request" or self.headers.get("Origin") or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+(bridge.token or "")):
                     self.reply(403,{"error":"Access denied"});return
                 try:
                     n=int(self.headers.get("Content-Length","0"))
@@ -52,11 +54,15 @@ class Bridge:
             self.server.server_close();self.server=None;self.token=None;raise
         threading.Thread(target=self.server.serve_forever,daemon=True).start()
         vlog.event("app","MCP bridge enabled")
-        self.app.after(100,self.poll)
+        self.generation=secrets.token_hex(8)
+        generation=self.generation
+        self.app.after(100,lambda:self.poll(generation))
     def stop(self):
         server=self.server;token=self.token;self.server=None;self.token=None
         if server:
-            threading.Thread(target=server.shutdown,daemon=True).start()
+            def shutdown():
+                server.shutdown();server.server_close()
+            threading.Thread(target=shutdown,daemon=True).start()
             try:
                 if json.loads(DESCRIPTOR.read_text(encoding="utf-8")).get("token")==token:DESCRIPTOR.unlink(missing_ok=True)
             except Exception:pass
@@ -66,8 +72,8 @@ class Bridge:
             vlog.event("app","MCP bridge disabled")
     def catalog_revision(self):
         return hashlib.sha256(json.dumps(self.app.media,ensure_ascii=False).encode()).hexdigest()[:20]
-    def poll(self):
-        if not self.server:return
+    def poll(self,generation):
+        if not self.server or self.generation!=generation:return
         if not self.handling:
             try:data,answer,deadline=self.inbox.get_nowait()
             except queue.Empty:pass
@@ -81,7 +87,7 @@ class Bridge:
                     vlog.failure("errors","MCP request",e);result={"error":"Request failed: "+type(e).__name__}
                 finally:self.handling=False
                 answer.put_nowait(result)
-        if self.server:self.app.after(100,self.poll)
+        if self.server and self.generation==generation:self.app.after(100,lambda:self.poll(generation))
     def dispatch(self,data,deadline):
         name=data.get("action")
         if name=="status":return {"enabled":True,"busy":self.app.busy,"version":"0.11"}

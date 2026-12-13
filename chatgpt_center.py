@@ -19,6 +19,9 @@ def open_center(app):
         nonlocal profiles
         profiles=auth.profiles();picker["values"]=[v for _,v in profiles]
         s=auth.summary()
+        idx=next((i for i,(k,_) in enumerate(profiles) if k==s["profile_id"]),-1)
+        if idx>=0:picker.current(idx)
+        else:profile.set("")
         status.set(("Подключён: "+s["account"] if s["connected"] else "Не подключён")+" / "+("план разрешён" if s["plan"] else "нет разрешения плана")+(" / защищённое хранилище" if s["secure_storage"] else " / только текущий сеанс"))
     def task(fn):
         nonlocal pending
