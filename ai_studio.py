@@ -3,6 +3,7 @@ import queue, threading, tkinter as tk, webbrowser
 from tkinter import ttk, messagebox as mb
 from pathlib import Path
 import ai_director, media_hunter
+import external_apis
 import vortex_logs as vlog
 
 def open_workspace(app):
@@ -10,7 +11,7 @@ def open_workspace(app):
     if app.busy:
         return
     w = tk.Toplevel(app)
-    w.title("VORTEX / AI STUDIO 0.7")
+    w.title("VORTEX / AI STUDIO 0.9")
     w.geometry("1080x770")
     w.minsize(850, 620)
     w.configure(bg="#070a12")
@@ -81,7 +82,7 @@ def open_workspace(app):
     tree.pack(fill="both", expand=True, side="left")
     scroll = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
     scroll.pack(side="right",fill="y");tree.configure(yscrollcommand=scroll.set)
-    rights = ttk.Label(panel, text="Лицензии: CC0 / Public domain / CC BY. Проверяй карточку оригинала. Источники записываются в CREDITS.txt.",
+    rights = ttk.Label(panel, text="Commons: CC0 / Public domain / CC BY; подключённые стоки: лицензия соответствующего сервиса. Проверяй карточку оригинала. Источники записываются в CREDITS.txt.",
               wraplength=950)
     rights.pack(anchor="w", pady=5)
     tk.Label(panel, textvariable=status, fg="#35d4ff", bg="#1d2438", wraplength=950, justify="left").pack(fill="x", pady=5)
@@ -164,6 +165,7 @@ def open_workspace(app):
             report(f"Поиск {k}: {t}")
             try:found.extend(media_hunter.search(t,k))
             except Exception as e:vlog.failure('media','Search category '+k,e);errors.append(k)
+            found.extend(external_apis.auto_assets(k,t,dict(app.external_keys),app.allow_freesound))
         if not found:raise RuntimeError("Нет подходящих материалов. Попробуй другое задание или ручной поиск. Ошибки: "+", ".join(errors))
         return found
     def ai_search():
@@ -202,7 +204,7 @@ def open_workspace(app):
         frames=vision.get()
         local=[app.media[i] for i in app.media_list.curselection()][:3]
         if not mb.askyesno("AI производство",
-            "ИИ подберёт до 4 визуальных материалов и 1 аудио из Commons, загрузит их (до 60 МБ каждый) и предложит монтаж. "
+            "ИИ подберёт до 4 визуальных материалов и 1 аудио из Commons и подключённых разрешённых стоков, загрузит их (до 60 МБ каждый) и предложит монтаж. "
             "Проверь лицензии и сюжет до публикации. Облачный API получает задание, названия, длительность и выбранные кадры. Продолжить?",parent=w):return
         def job():
             vlog.event('media','Automatic production started; target=%.1fs vision=%s',target,frames)

@@ -2,10 +2,12 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.8 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.9 startup')
 import ai_director
 import clipboard_media
 import ai_studio
+import external_apis
+import connection_center
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -27,12 +29,13 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.8')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.9')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
         self.ai_keys={'OpenAI':os.environ.get('OPENAI_API_KEY',''), 'OpenRouter':os.environ.get('OPENROUTER_API_KEY',''), 'Ollama':''}
         self.ai_provider='OpenRouter'
+        self.external_keys=external_apis.initial();self.allow_freesound=False;self.last_narration=''
         self.ai_models=dict(ai_director.DEFAULT_MODELS)
         self.p=Project(); self.media=[]; self.selected=None; self.history=[]; self.events=queue.Queue(); self.busy=False
         self.preview_id=0; self.preview_active=False; self.preview_pending=None; self.playhead=0; self.photo=None; self.drag=None
@@ -118,6 +121,7 @@ class Studio(tk.Tk):
         for t in ['Монтаж','Цвет','Анимация','Аудио','AI / API','Плагины']:
             button(nav,t,lambda t=t:self.workspace(t)).pack(side='left',padx=3,pady=4)
         button(nav,'◈ AI STUDIO',lambda:ai_studio.open_workspace(self),True).pack(side='left',padx=3,pady=4)
+        button(nav,'API +',lambda:connection_center.open_center(self),True).pack(side='left',padx=3,pady=4)
         button(nav,'Логи',self.open_logs).pack(side='left',padx=3,pady=4)
         self.stat_duration=label(nav,'0.0 с',ACC2,10,True);self.stat_duration.pack(side='right',padx=10)
         self.stat_timeline=label(nav,'0',ACC,10,True);self.stat_timeline.pack(side='right');label(nav,'Сцены',MUTED).pack(side='right',padx=5)
@@ -471,6 +475,7 @@ class Studio(tk.Tk):
         sync_state()
     def ai_review(self,value):
         clips,narration=value
+        self.last_narration=narration
         w=tk.Toplevel(self); w.title('Монтажный план ИИ');w.geometry('730x550');w.configure(bg=BG);w.transient(self)
         f=ttk.Frame(w,padding=12);f.pack(fill='both',expand=True)
         t=tk.Text(f,bg='#302b40',fg=FG,wrap='word');t.pack(fill='both',expand=True)

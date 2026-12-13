@@ -1,3 +1,9 @@
+## 0.9 — Universal API Engine
+
+- Независимая структура файлов в ветке vortex-studio-pro.
+- Connection Center: Pexels, Pixabay, Freesound, YouTube, Spotify, Fish Audio.
+- Дополнительные стоки в AI Studio и ручной синтез диктора.
+
 ## 0.8 — Diagnostics
 
 - Папка logs, общий и тематические журналы с ротацией.

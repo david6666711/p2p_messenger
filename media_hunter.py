@@ -129,7 +129,10 @@ def download(asset, root):
     name = re.sub(r"[^\w -]", "_", Path(asset.title.removeprefix("File:")).stem, flags=re.UNICODE).strip(" ._")[:65] or asset.kind
     dest = root / (uuid.uuid4().hex[:8] + "_" + name + EXT[asset.mime])
     try:
-        dest.write_bytes(fetch(asset.url, "upload.wikimedia.org", min(LIMIT, asset.size + 1024*1024)))
+        from external_apis import DOWNLOAD_HOSTS
+        host=urllib.parse.urlsplit(asset.url).hostname or ""
+        if host not in DOWNLOAD_HOSTS | {"upload.wikimedia.org"}:raise ValueError("Недопустимый CDN")
+        dest.write_bytes(fetch(asset.url, host, min(LIMIT, asset.size + 1024*1024)))
         if asset.kind == "image":
             # Make a normal editable four-second clip from the still frame.
             output = dest.with_suffix(".mp4")
