@@ -5,6 +5,7 @@ from pathlib import Path
 import ai_director, media_hunter
 import external_apis
 import discovery
+import source_relevance
 import vortex_logs as vlog
 
 def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=False):
@@ -12,7 +13,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
     if app.busy:
         return
     w = tk.Toplevel(app)
-    w.title("VORTEX / AI STUDIO 0.12.1")
+    w.title("VORTEX / AI STUDIO 0.13.1")
     w.geometry("1080x770")
     w.minsize(850, 620)
     w.configure(bg="#070a12")
@@ -67,6 +68,8 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
     ttk.Label(opts, text="Длина ролика (сек)").pack(side="left")
     ttk.Entry(opts, textvariable=duration, width=6).pack(side="left", padx=5)
     ttk.Checkbutton(opts, text="Vision: анализ 3 кадров на видео (нужна vision-модель)", variable=vision).pack(side="left", padx=8)
+    local_only=tk.BooleanVar(value=False)
+    ttk.Checkbutton(panel,text="Только мои видео (без поиска стоков)",variable=local_only).pack(anchor="w",pady=3)
     searchrow = ttk.Frame(panel)
     searchrow.pack(fill="x", pady=8)
     term = tk.StringVar(value="forest storm")
@@ -137,6 +140,12 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
                     event,value=q.get_nowait()
                     if event=="progress":
                         status.set(value);app.ai_task_status=value;continue
+                    if event=="review_assets":
+                        items,reply=value
+                        display(items)
+                        text="\n".join(f"{a.kind}: {a.title[:110]}" for a in items)
+                        ok=mb.askyesno("Проверка материалов","Подходят ли эти материалы твоему заданию?\n\n"+text+"\n\nСкачать только этот список?",parent=w)
+                        reply.put(ok);continue
                     pending=False;app.ai_task_status=""
                     for b in buttons:b.config(state="normal")
                     if event=="error":
@@ -145,6 +154,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
                     vlog.event('media','AI Studio task completed: %s',mode)
                     if mode=="search":display(data)
                     elif mode=="test":status.set("API подключён")
+                    elif mode=="cancel":status.set(data)
                     elif mode=="import":
                         paths,audio,root=data;import_files(paths,audio);status.set(("Импортировано. Источники: "+str(root)) if paths or audio else "Не удалось загрузить файлы. См. media.log.")
                     elif mode=="plan":
@@ -160,6 +170,9 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
         if not t:status.set("Введи запрос");return
         task(lambda:("search",media_hunter.search(t,k)))
     def search_ai(config, instruction, allow_empty=False):
+        if source_relevance.requires_original(instruction):
+            if allow_empty:return []
+            raise RuntimeError("Для эдита конкретного персонажа или игры импортируй свои исходники. Стоковые материалы не заменяют оригинальные кадры. Ссылки можно искать в Discovery Hub.")
         report("ИИ составляет поисковые запросы…")
         qs=media_hunter.queries(*config,instruction)
         found,errors=discovery.automatic(qs,dict(app.external_keys),app.allow_freesound,report)
@@ -203,22 +216,32 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
         if not c:return
         instruction=brief.get("1.0","end").strip()
         frames=vision.get()
-        local=([app.media[i] for i in app.media_list.curselection()] or app.media[:])[:3]
+        own=local_only.get() or source_relevance.requires_original(instruction)
+        local=([app.media[i] for i in app.media_list.curselection()] or app.media[:])[:(8 if own else 3)]
+        if own and not local:
+            status.set("Для этого эдита импортируй свои исходные видео в основное окно. Случайные стоковые кадры использоваться не будут.");return
         if not mb.askyesno("AI производство",
-            "ИИ подберёт до 4 визуальных материалов и 1 аудио из Commons и подключённых разрешённых стоков, загрузит их (до 60 МБ каждый) и предложит монтаж. "
+            ("ИИ будет использовать только твои импортированные видео. " if own else "ИИ подберёт до 4 визуальных материалов и 1 аудио из разрешённых стоков, покажет список перед загрузкой и предложит монтаж. ")+
             "Проверь лицензии и сюжет до публикации. Облачный API получает задание, названия, длительность и выбранные кадры. Продолжить?",parent=w):return
         def job():
             vlog.event('media','Automatic production started; target=%.1fs vision=%s',target,frames)
             ai_director.check_connection(*c)
-            try:found=search_ai(c,instruction,allow_empty=bool(local))
+            try:found=[] if own else search_ai(c,instruction,allow_empty=bool(local))
             except Exception as e:
                 if not local:raise
                 vlog.failure("media","External search; falling back to local media",e);found=[]
             items=[a for a in found if a.kind=="video"][:2]+[a for a in found if a.kind=="image"][:2]+[a for a in found if a.kind=="audio"][:1]
+            if items:
+                reply=queue.Queue(maxsize=1);q.put(("review_assets",(items,reply)))
+                try:approved=reply.get(timeout=600)
+                except queue.Empty:approved=False
+                if not approved:
+                    if not local:return "cancel","Загрузка отменена. Импортируй свои видео или измени запрос."
+                    items=[]
             paths,audio,root=collect(items)
             all_paths=list(dict.fromkeys(local+paths))[:8]
             if not all_paths:raise RuntimeError("Нет загруженных видео или кадров. Импортируй свои видео либо подключи стоки. См. media.log.")
-            if not paths:report("Интернет-медиа недоступны; монтаж из твоих файлов…")
+            if not paths:report("Монтаж из твоих файлов без стоковых подстановок…")
             report("ИИ строит монтажный план…")
             plan=ai_director.plan(*c,instruction,all_paths,target,frames)
             return "plan",(paths,audio,root,plan)

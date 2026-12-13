@@ -38,7 +38,7 @@ def choose_mode():
     tk.Label(header,image=logo,bg=BG).pack(side="left",padx=(0,16))
     title=tk.Frame(header,bg=BG);title.pack(side="left")
     tk.Label(title,text="V O R T E X  /  STUDIO",font=("Segoe UI",25,"bold"),fg=CYAN,bg=BG).pack(anchor="w")
-    tk.Label(title,text="CYBERPUNK PRO   //   0.13   //   START CENTER",font=("Segoe UI",11),fg=PURPLE,bg=BG).pack(anchor="w")
+    tk.Label(title,text="CYBERPUNK PRO   //   0.13.1   //   START CENTER",font=("Segoe UI",11),fg=PURPLE,bg=BG).pack(anchor="w")
     tk.Frame(w,bg=PURPLE,height=2).pack(fill="x",padx=24)
     tk.Label(w,text="ВЫБЕРИ РАБОЧЕЕ ПРОСТРАНСТВО",font=("Segoe UI",11,"bold"),fg="#a6b6d4",bg=BG).pack(anchor="w",padx=24,pady=(12,3))
     footer=tk.Frame(w,bg=BG);footer.pack(side="bottom",fill="x",padx=24,pady=(4,16))

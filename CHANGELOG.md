@@ -1,3 +1,9 @@
+## 0.13.1 — Source relevance
+
+- Консервативный фильтр соответствия названий запросу.
+- Подтверждение списка материалов до скачивания.
+- Режим собственных видео для известных фан-эдитов и игровых заданий.
+
 ## 0.13 — Media dependency hotfix
 
 - Separate Faster Whisper from optional media requirements to avoid blocking all installs on unavailable ONNX Runtime wheels.

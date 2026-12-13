@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor,as_completed
 from urllib import parse as up
 import re, uuid
 import network_engine as net
+import source_relevance
 import media_hunter as media
 import external_apis as ext
 import vortex_logs as vlog
@@ -162,5 +163,7 @@ def automatic(queries,configs,allow_freesound=False,report=lambda *_:None):
     report(f"Параллельный поиск: {len(jobs)} запросов к источникам…")
     items,errors=_parallel(jobs)
     unique={a.url:a for a in items}
-    ranked=sorted(unique.values(),key=lambda a:(a.kind,_score(queries[a.kind],a.title)),reverse=True)
+    accepted=[a for a in unique.values() if a.kind in queries and source_relevance.relevant(queries[a.kind],a.title)]
+    vlog.event('media','Automatic relevance accepted=%d rejected=%d',len(accepted),len(unique)-len(accepted))
+    ranked=sorted(accepted,key=lambda a:(a.kind,_score(queries[a.kind],a.title)),reverse=True)
     return ranked,errors

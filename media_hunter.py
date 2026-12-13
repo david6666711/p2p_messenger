@@ -131,7 +131,7 @@ def lookup_commons(titles,kind):
 
 def queries(provider, model, key, brief):
     prompt = ("You are a stock-media researcher. Given the user brief, produce three short English search phrases "
-              "for Wikimedia Commons: video footage, still image, and music or sound. Use only 1 to 3 concrete English words per phrase, describing subjects likely to exist in a stock library. Do not include game/server names unless essential. "
+              "for Wikimedia Commons: video footage, still image, and music or sound. Use only 1 to 3 concrete English words per phrase, describing subjects likely to exist in a stock library. Preserve named subjects when essential; never replace a specific character, show or game with unrelated portraits, abstract artwork or a generic synonym. Use concrete distinctive terms, not vague mood words alone. "
               "Do not invent URLs. Return only JSON with keys video, image, audio. User brief: " + brief[:4000])
     raw = ai_director.request(provider, model, key, prompt, max_tokens=500).strip()
     # Strip ordinary Markdown fences too.
