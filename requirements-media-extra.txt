@@ -5,4 +5,3 @@ scenedetect>=0.6,<1
 soundfile>=0.12,<1
 librosa>=0.10,<1
 mutagen>=1.47,<2
-faster-whisper>=1.1,<2

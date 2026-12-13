@@ -1,3 +1,9 @@
+## 0.13 — Media dependency hotfix
+
+- Separate Faster Whisper from optional media requirements to avoid blocking all installs on unavailable ONNX Runtime wheels.
+- Per-package retry and pip check for other media libraries.
+- Isolated Python 3.12 x64 Whisper setup with import checks.
+
 ## 0.13 — Discovery Engine
 
 - Discovery Hub: новые открытые каталоги, ссылки и импорт CC0.

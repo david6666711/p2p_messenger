@@ -25,3 +25,5 @@ logs/
 chatgpt-auth.json
 mcp-session.json
 host-id.txt
+
+.venv-whisper/
