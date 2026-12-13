@@ -3,6 +3,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 import json, re, html, urllib.parse, urllib.request, uuid
 import ai_director
+import vortex_logs as vlog
 from engine import probe, run, executable
 
 LIMIT = 60 * 1024 * 1024
@@ -33,17 +34,20 @@ def allowed(url, host):
     p = urllib.parse.urlsplit(url)
     return p.scheme == "https" and p.netloc == host and not p.username and not p.password
 
+@vlog.track('media','HTTP fetch')
 def fetch(url, host, cap):
     if not allowed(url, host):
         raise ValueError("Недопустимый адрес источника")
     req = urllib.request.Request(url, headers={"User-Agent":"VortexStudio/0.7 (https://github.com/david6666711/p2p_messenger)"})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as resp:
+        vlog.event('media','HTTP %s host=%s',resp.status,host)
         length = resp.headers.get("Content-Length")
         if length and int(length) > cap:
             raise ValueError("Файл превышает лимит")
         data = resp.read(cap + 1)
         if len(data) > cap:
             raise ValueError("Файл превышает лимит")
+        vlog.event('media','Received %d bytes from %s',len(data),host)
         return data
 
 def plain(value):
@@ -79,6 +83,7 @@ def parse_results(data, kind):
             continue
     return result
 
+@vlog.track('media','Commons search')
 def search(query, kind):
     if kind not in KINDS or not query.strip():
         raise ValueError("Укажи запрос и категорию")
@@ -89,7 +94,9 @@ def search(query, kind):
     data = json.loads(fetch(API+"?"+urllib.parse.urlencode(params), "commons.wikimedia.org", 4*1024*1024))
     if "error" in data:
         raise RuntimeError("Wikimedia: ошибка поиска")
-    return parse_results(data, kind)
+    result = parse_results(data, kind)
+    vlog.event('media','Commons category=%s eligible=%d',kind,len(result))
+    return result
 
 def queries(provider, model, key, brief):
     prompt = ("You are a stock-media researcher. Given the user brief, produce three short English search phrases "
@@ -115,7 +122,9 @@ def new_session():
     root.mkdir(parents=True, exist_ok=False)
     return root
 
+@vlog.track('media','Download asset')
 def download(asset, root):
+    vlog.event('media','Downloading kind=%s license=%s size=%d',asset.kind,asset.license,asset.size)
     root = Path(root)
     name = re.sub(r"[^\w -]", "_", Path(asset.title.removeprefix("File:")).stem, flags=re.UNICODE).strip(" ._")[:65] or asset.kind
     dest = root / (uuid.uuid4().hex[:8] + "_" + name + EXT[asset.mime])
@@ -140,6 +149,7 @@ def download(asset, root):
             f.write(json.dumps(record, ensure_ascii=False)+"\n")
         with (root/"CREDITS.txt").open("a", encoding="utf-8") as f:
             f.write(f"{output.name}: {asset.title} — {asset.author}\n{asset.source}\n{asset.license} {asset.license_url}\n{record['note']}\n\n")
+        vlog.event('media','Asset imported kind=%s duration=%.2fs',asset.kind,info['duration'])
         return str(output)
     except Exception:
         dest.unlink(missing_ok=True)

@@ -3,8 +3,10 @@ import queue, threading, tkinter as tk, webbrowser
 from tkinter import ttk, messagebox as mb
 from pathlib import Path
 import ai_director, media_hunter
+import vortex_logs as vlog
 
 def open_workspace(app):
+    vlog.event('app','AI STUDIO opened')
     if app.busy:
         return
     w = tk.Toplevel(app)
@@ -119,6 +121,7 @@ def open_workspace(app):
         def job():
             try:q.put(("done",fn()))
             except Exception as e:
+                vlog.failure('media','AI Studio task',e)
                 msg=str(e)
                 for secret in app.ai_keys.values():
                     if secret:msg=msg.replace(secret,"[скрыто]")
@@ -136,6 +139,7 @@ def open_workspace(app):
                     if event=="error":
                         status.set("Ошибка: "+value);return
                     mode,data=value
+                    vlog.event('media','AI Studio task completed: %s',mode)
                     if mode=="search":display(data)
                     elif mode=="test":status.set("API подключён")
                     elif mode=="import":
@@ -159,7 +163,7 @@ def open_workspace(app):
         for k,t in qs.items():
             report(f"Поиск {k}: {t}")
             try:found.extend(media_hunter.search(t,k))
-            except Exception as e:errors.append(k)
+            except Exception as e:vlog.failure('media','Search category '+k,e);errors.append(k)
         if not found:raise RuntimeError("Нет подходящих материалов. Попробуй другое задание или ручной поиск. Ошибки: "+", ".join(errors))
         return found
     def ai_search():
@@ -201,6 +205,7 @@ def open_workspace(app):
             "ИИ подберёт до 4 визуальных материалов и 1 аудио из Commons, загрузит их (до 60 МБ каждый) и предложит монтаж. "
             "Проверь лицензии и сюжет до публикации. Облачный API получает задание, названия, длительность и выбранные кадры. Продолжить?",parent=w):return
         def job():
+            vlog.event('media','Automatic production started; target=%.1fs vision=%s',target,frames)
             ai_director.check_connection(*c)
             found=search_ai(c,instruction)
             items=[a for a in found if a.kind=="video"][:2]+[a for a in found if a.kind=="image"][:2]+[a for a in found if a.kind=="audio"][:1]

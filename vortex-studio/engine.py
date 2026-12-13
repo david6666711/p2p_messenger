@@ -3,6 +3,8 @@ from __future__ import annotations
 import array, json, math, os, re, shutil, subprocess, sys, tempfile, textwrap
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
+import time
+import vortex_logs as vlog
 
 FORMATS = {'Shorts 9:16': (1080,1920), 'YouTube 16:9': (1920,1080), 'Квадрат 1:1': (1080,1080)}
 TEMPLATES = {
@@ -27,8 +29,15 @@ def executable(name):
 
 def run(cmd, cwd=None):
     args=[str(x) for x in cmd]
+    started=time.monotonic()
+    tool=Path(args[0]).name
+    vlog.event('render','%s started',tool)
     proc=subprocess.run(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    if proc.returncode: raise RuntimeError(proc.stderr.decode('utf-8','replace')[-3500:])
+    vlog.event('render','%s exit=%d elapsed=%.2fs',tool,proc.returncode,time.monotonic()-started,level=40 if proc.returncode else 20)
+    if proc.returncode:
+        detail=proc.stderr.decode('utf-8','replace')[-3500:]
+        vlog.event('render','FFmpeg diagnostic: %s',detail,level=40)
+        raise RuntimeError(detail)
     return proc.stdout
 
 def probe(path):
@@ -129,7 +138,9 @@ def preview(clip,source_time,fmt):
         t=max(clip.start,min(source_time,clip.end-.05))
         return run([executable('ffmpeg'),'-v','error','-threads','2','-ss',f'{t:.4f}','-i',clip.path,'-vf',vf,'-frames:v','1','-threads','1','-f','image2pipe','-vcodec','png','-'],work)
 
+@vlog.track('render','Export MP4')
 def export(project,out,progress=lambda *_:None, draft=False):
+    vlog.event('render','Export format=%s clips=%d duration=%.2fs draft=%s',project.format,len(project.clips),project.duration,draft)
     if not project.clips: raise ValueError('Добавь видео на шкалу.')
     out=Path(out).resolve(); out.parent.mkdir(parents=True,exist_ok=True)
     if out in [Path(c.path).resolve() for c in project.clips] or any(p and out==Path(p).resolve() for p in (project.music,project.voice)):
@@ -142,6 +153,7 @@ def export(project,out,progress=lambda *_:None, draft=False):
             info=probe(c.path)
             if not info['video'] or not(0<=c.start<c.end<=info['duration']+.08) or not(.5<=c.speed<=2) or c.duration<.08:
                 raise ValueError(f'Некорректные границы фрагмента {i+1}: {c.path}')
+            vlog.event('render','Encoding clip %d/%d duration=%.2fs',i+1,len(project.clips),c.duration)
             progress(i/(len(project.clips)+1)*100,f'Монтаж {i+1}/{len(project.clips)}')
             vf=prepare_filter(c,w,h,work)
             part=f'part{i:04d}.mp4'; parts.append(part)
@@ -165,12 +177,16 @@ def export(project,out,progress=lambda *_:None, draft=False):
         staged=work/'result.mp4'
         args+=['-movflags','+faststart',str(staged)]
         run(args,work); shutil.copyfile(staged,out)
+    vlog.event('render','MP4 written: %d bytes',out.stat().st_size)
     progress(100,'Готово'); return out
 
+@vlog.track('render','Scene detection')
 def detect_scenes(path,threshold=.32):
     ff=executable('ffmpeg')
     p=subprocess.run([ff,'-hide_banner','-nostats','-i',path,'-an','-vf',f"scale=320:-2,select='gt(scene,{threshold})',showinfo",'-f','null','-'],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    if p.returncode: raise RuntimeError(p.stderr.decode('utf-8','replace')[-1500:])
+    if p.returncode:
+        vlog.event('render','Scene detection exit=%d diagnostic=%s',p.returncode,p.stderr.decode('utf-8','replace')[-1500:],level=40)
+        raise RuntimeError(p.stderr.decode('utf-8','replace')[-1500:])
     return [float(x) for x in re.findall(r'pts_time:([0-9.]+)',p.stderr.decode('utf-8','replace'))]
 
 def audio_pulses(path,limit=60):
@@ -185,6 +201,7 @@ def audio_pulses(path,limit=60):
         if flux[i]>max(25,avg*1.6) and flux[i]==max(flux[i-3:i+4]) and (not peaks or t-peaks[-1]>.22): peaks.append(t)
     return peaks
 
+@vlog.track('render','Automatic editing')
 def auto_project(paths,template,music='',target=20,offset=0,fmt='Shorts 9:16',cached=None):
     if not paths: raise ValueError('Добавь исходные видео.')
     p=Project(format=fmt,music=music); texts=TEMPLATES[template]; segments=[]

@@ -1,5 +1,8 @@
 from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
+import vortex_logs as vlog
+if __name__ == '__main__':
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.8 startup')
 import ai_director
 import clipboard_media
 import ai_studio
@@ -24,7 +27,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.7')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.8')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
@@ -33,6 +36,7 @@ class Studio(tk.Tk):
         self.ai_models=dict(ai_director.DEFAULT_MODELS)
         self.p=Project(); self.media=[]; self.selected=None; self.history=[]; self.events=queue.Queue(); self.busy=False
         self.preview_id=0; self.preview_active=False; self.preview_pending=None; self.playhead=0; self.photo=None; self.drag=None
+        self.protocol('WM_DELETE_WINDOW',self.close_studio)
         self.configure_styles()
         self.build()
         self.after(50,self.poll)
@@ -43,6 +47,20 @@ class Studio(tk.Tk):
         self.bind('<Control-V>',self.paste_media_shortcut)
         self.refresh()
 
+    def close_studio(self):
+        vlog.event('app','Application closed; busy=%s',self.busy)
+        self.destroy()
+    def report_callback_exception(self,typ,exc,tb):
+        vlog.failure('errors','Tk callback',exc,tb)
+        mb.showerror('Ошибка','Ошибка интерфейса: '+typ.__name__+'; см. logs/errors.log')
+    def open_logs(self):
+        try:
+            path=str(vlog.setup())
+            if os.name=='nt':os.startfile(path)
+            elif __import__('sys').platform=='darwin':subprocess.Popen(['open',path])
+            else:subprocess.Popen(['xdg-open',path])
+        except Exception as e:
+            vlog.failure('app','Open logs folder',e);mb.showerror('Логи',str(e))
     def configure_styles(self):
         self.style=ttk.Style(self)
         self.style.theme_use('clam')
@@ -100,6 +118,7 @@ class Studio(tk.Tk):
         for t in ['Монтаж','Цвет','Анимация','Аудио','AI / API','Плагины']:
             button(nav,t,lambda t=t:self.workspace(t)).pack(side='left',padx=3,pady=4)
         button(nav,'◈ AI STUDIO',lambda:ai_studio.open_workspace(self),True).pack(side='left',padx=3,pady=4)
+        button(nav,'Логи',self.open_logs).pack(side='left',padx=3,pady=4)
         self.stat_duration=label(nav,'0.0 с',ACC2,10,True);self.stat_duration.pack(side='right',padx=10)
         self.stat_timeline=label(nav,'0',ACC,10,True);self.stat_timeline.pack(side='right');label(nav,'Сцены',MUTED).pack(side='right',padx=5)
         self.stat_media=label(nav,'0',ACC2,10,True);self.stat_media.pack(side='right');label(nav,'Медиа',MUTED).pack(side='right',padx=5)
@@ -153,6 +172,7 @@ class Studio(tk.Tk):
     def selected_clip(self):
         if self.busy or self.selected is None or not 0<=self.selected<len(self.p.clips):return None
         return self.p.clips[self.selected]
+    @vlog.track('app','apply_effect')
     def apply_effect(self):
         c=self.selected_clip()
         if c and self.effect.get() in EFFECTS:self.snapshot();c.effect=self.effect.get();self.refresh()
@@ -160,6 +180,7 @@ class Studio(tk.Tk):
         c=self.selected_clip();self.keys.delete(0,'end');self.effect.set(c.effect if c else 'None')
         if c:
             for k in sorted(c.keyframes,key=lambda x:x['time']):self.keys.insert('end',f"◆ {k['time']:.3f} с    ×{k['zoom']:.2f}")
+    @vlog.track('app','add_key')
     def add_key(self):
         c=self.selected_clip()
         if not c:return
@@ -167,16 +188,19 @@ class Studio(tk.Tk):
             t,z=float(self.key_time.get()),float(self.key_zoom.get())
             if not (0<=t<=c.duration and 1<=z<=2):raise ValueError('Время внутри фрагмента, масштаб 1–2.')
             self.snapshot();c.keyframes=[k for k in c.keyframes if abs(k['time']-t)>1e-6]+[{'time':t,'zoom':z}];self.refresh()
-        except ValueError as e:mb.showerror('Анимация',str(e))
+        except ValueError as e:vlog.failure('app','Editor action',e);mb.showerror('Анимация',str(e))
+    @vlog.track('app','remove_key')
     def remove_key(self):
         c=self.selected_clip();sel=self.keys.curselection()
         if c and sel:self.snapshot();c.keyframes=sorted(c.keyframes,key=lambda k:k['time']);c.keyframes.pop(sel[0]);self.refresh()
+    @vlog.track('app','zoom_preset')
     def zoom_preset(self):
         c=self.selected_clip()
         if c:self.snapshot();c.keyframes=[{'time':0,'zoom':1},{'time':c.duration,'zoom':1.45}];self.refresh()
     def scan_plugins(self):
         self.plugin_paths=sorted((Path(__file__).parent/'plugins').glob('*.py'));self.plugin_list.delete(0,'end')
         for p in self.plugin_paths:self.plugin_list.insert('end',p.stem)
+    @vlog.track('plugins','run_plugin')
     def run_plugin(self):
         import runpy, dataclasses, math
         c=self.selected_clip();s=self.plugin_list.curselection()
@@ -192,21 +216,25 @@ class Studio(tk.Tk):
             if len(new.keyframes)>100 or any(not(0<=float(k['time'])<=c.duration and 1<=float(k['zoom'])<=2) for k in new.keyframes):raise ValueError('Недопустимые ключи')
             new.keyframes=[{'time':float(k['time']),'zoom':float(k['zoom'])} for k in new.keyframes]
             self.snapshot();self.p.clips[self.selected]=new;self.refresh()
-        except Exception as e:mb.showerror('Плагин',str(e))
+        except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Плагин',str(e))
 
     def snapshot(self): self.history.append(copy.deepcopy(self.p)); self.history=self.history[-30:]
+    @vlog.track('app','undo')
     def undo(self):
         if self.history and not self.busy: self.p=self.history.pop(); self.selected=None; self.refresh()
+    @vlog.track('app','new')
     def new(self):
         if self.busy:return
         if self.p.clips and not mb.askyesno('Новый','Очистить текущий монтаж?'):return
         self.snapshot(); self.p=Project(); self.selected=None; self.refresh()
     def change_format(self,_=None): self.snapshot(); self.p.format=self.fmt.get(); self.refresh()
+    @vlog.track('app','save')
     def save(self):
         path=fd.asksaveasfilename(defaultextension='.vortex.json',filetypes=[('Проект Vortex','*.json')]);
         if path:
             try:self.p.save(path); self.status.config(text='Проект сохранён')
-            except Exception as e:mb.showerror('Ошибка',str(e))
+            except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Ошибка',str(e))
+    @vlog.track('app','open')
     def open(self):
         if self.busy:return
         path=fd.askopenfilename(filetypes=[('Проект Vortex','*.json')]);
@@ -216,7 +244,8 @@ class Studio(tk.Tk):
                 for c in p.clips:
                     if c.path not in self.media:self.media.append(c.path); self.media_list.insert('end',Path(c.path).name)
                 self.refresh()
-            except Exception as e:mb.showerror('Ошибка',str(e))
+            except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Ошибка',str(e))
+    @vlog.track('media','import_media')
     def import_media(self):
         for path in fd.askopenfilenames(filetypes=VIDEO):
             if path not in self.media:self.media.append(path); self.media_list.insert('end',Path(path).name)
@@ -224,6 +253,7 @@ class Studio(tk.Tk):
     def paste_media_shortcut(self,event):
         if isinstance(event.widget,(tk.Entry,ttk.Entry,ttk.Combobox,tk.Text,tk.Spinbox,ttk.Spinbox)): return
         self.paste_media(); return 'break'
+    @vlog.track('media','paste_media')
     def paste_media(self):
         if self.busy:return
         paths=clipboard_media.read_media(self)
@@ -235,6 +265,7 @@ class Studio(tk.Tk):
                 self.media.append(path); self.media_list.insert('end',Path(path).name);count+=1
         self.stat_media.config(text=str(len(self.media)))
         self.left_tabs.select(0); self.status.config(text=f'Из буфера добавлено: {count}')
+    @vlog.track('app','add_media')
     def add_media(self):
         if self.busy:return
         indices=self.media_list.curselection()
@@ -245,7 +276,7 @@ class Studio(tk.Tk):
                 path=self.media[i]; info=probe(path)
                 if info['video'] and info['duration']>.08:self.p.clips.append(Clip(path,0,info['duration']))
             self.selected=len(self.p.clips)-1 if self.p.clips else None; self.playhead=self.start_of(self.selected) if self.selected is not None else 0; self.refresh()
-        except Exception as e:mb.showerror('Ошибка',str(e)); self.refresh()
+        except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Ошибка',str(e)); self.refresh()
     def refresh(self):
         self.fmt.set(self.p.format); self.scrubber.config(to=max(.001,self.p.duration)); self.playhead=min(self.playhead,self.p.duration); self.scrub.set(self.playhead)
         self.stat_media.config(text=str(len(self.media)))
@@ -260,6 +291,7 @@ class Studio(tk.Tk):
         c=self.p.clips[self.selected]; self.name.config(text=Path(c.path).name)
         for k,v in self.vars.items():v.set(str(round(getattr(c,k),4)) if isinstance(getattr(c,k),(int,float)) else getattr(c,k))
         self.fade.set(c.fade); self.caption.delete('1.0','end'); self.caption.insert('1.0',c.text); self.update_keys()
+    @vlog.track('app','apply')
     def apply(self):
         if self.selected is None or self.busy:return
         c=copy.copy(self.p.clips[self.selected]);
@@ -268,7 +300,7 @@ class Studio(tk.Tk):
             c.text=self.caption.get('1.0','end-1c'); c.fade=self.fade.get(); d=probe(c.path)['duration']
             if not (0<=c.start<c.end<=d+.05 and .5<=c.speed<=2 and 0<=c.volume<=2 and 1<=c.zoom<=2 and c.duration>=.08):raise ValueError('Проверь границы, скорость 0.5–2, громкость 0–2, зум 1–2.')
             self.snapshot(); self.p.clips[self.selected]=c; self.playhead=self.start_of(self.selected); self.refresh()
-        except Exception as e:mb.showerror('Ошибка',str(e))
+        except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Ошибка',str(e))
     def start_of(self,i):return sum(c.duration for c in self.p.clips[:i])
     def locate(self,t):
         if not self.p.clips:return None,0
@@ -317,36 +349,42 @@ class Studio(tk.Tk):
         tag,c,t,fmt=self.preview_pending; self.preview_pending=None; self.preview_active=True
         def job():
             try:self.events.put(('frame',tag,preview(c,t,fmt)))
-            except Exception as e:self.events.put(('frame_error',tag,str(e)))
+            except Exception as e:vlog.failure('render','Frame preview',e);self.events.put(('frame_error',tag,str(e)))
         threading.Thread(target=job,daemon=True).start()
     def move(self,delta):
         i=self.selected
         if self.busy or i is None or not 0<=i+delta<len(self.p.clips):return
         self.snapshot(); self.p.clips[i],self.p.clips[i+delta]=self.p.clips[i+delta],self.p.clips[i]; self.select(i+delta)
+    @vlog.track('app','split')
     def split(self):
         i,t=self.locate(self.playhead)
         if self.busy or i is None:return
         c=self.p.clips[i]
         if not c.start+.1<t<c.end-.1:mb.showinfo('Разрезать','Поставь курсор внутри фрагмента.'); return
         self.snapshot(); a=copy.copy(c); b=copy.copy(c); a.end=t; b.start=t; self.p.clips[i:i+1]=[a,b]; self.selected=i+1; self.refresh()
+    @vlog.track('app','duplicate')
     def duplicate(self):
         if self.busy or self.selected is None:return
         self.snapshot(); i=self.selected; self.p.clips.insert(i+1,copy.copy(self.p.clips[i])); self.selected=i+1; self.playhead=self.start_of(i+1); self.refresh()
+    @vlog.track('app','delete')
     def delete(self):
         if self.busy or self.selected is None:return
         self.snapshot(); self.p.clips.pop(self.selected); self.selected=None; self.refresh()
+    @vlog.track('media','choose_audio')
     def choose_audio(self,attr):
         path=fd.askopenfilename(filetypes=AUDIO)
         if path:self.snapshot(); setattr(self.p,attr,path); self.refresh()
+    @vlog.track('media','clear_audio')
     def clear_audio(self,attr):self.snapshot(); setattr(self.p,attr,''); self.refresh()
     def worker(self,func):
         if self.busy:return
         self.busy=True; self.progress['value']=0; self.status.config(text='Обработка…')
         def job():
             try:self.events.put(('done',func()))
-            except Exception as e:self.events.put(('error',str(e)))
+            except Exception as e:vlog.failure('render','Background editor task',e);self.events.put(('error',str(e)))
         threading.Thread(target=job,daemon=True).start()
-    def report(self,pct,text):self.events.put(('progress',pct,text))
+    def report(self,pct,text):vlog.event('render','Progress %.1f%%',pct);self.events.put(('progress',pct,text))
+    @vlog.track('api','ai_dialog')
     def ai_dialog(self):
         if self.busy:return
         w=tk.Toplevel(self); w.title('VORTEX AI / CONNECTION HUB'); w.geometry('720x650'); w.minsize(630,590); w.configure(bg=BG); w.transient(self);w.grab_set()
@@ -411,6 +449,7 @@ class Studio(tk.Tk):
                     if not test:q.put(('plan',ai_director.plan(prov,mod,secret,instruction,paths,target,pics)))
                     else:q.put(('complete',None))
                 except Exception as e:
+                    vlog.failure('api','AI Director',e)
                     msg=str(e);q.put(('error',msg.replace(secret,'[скрыто]') if secret else msg))
             threading.Thread(target=job,daemon=True).start()
             def poll_local():
@@ -441,11 +480,12 @@ class Studio(tk.Tk):
         def apply_plan():
             if self.busy:return
             if self.p.clips and not mb.askyesno('Монтаж','Заменить текущую шкалу? Можно отменить Ctrl+Z.',parent=w):return
-            self.snapshot();self.p.clips=clips;self.selected=0;self.playhead=0;self.refresh();w.destroy()
+            vlog.event('api','Plan accepted: %d clips',len(clips));self.snapshot();self.p.clips=clips;self.selected=0;self.playhead=0;self.refresh();w.destroy()
         def save_text():
             path=fd.asksaveasfilename(parent=w,defaultextension='.txt',filetypes=[('Текст','*.txt')]);
             if path:Path(path).write_text(t.get('1.0','end'),encoding='utf-8')
         r=ttk.Frame(f);r.pack(fill='x',pady=8);ttk.Button(r,text='Сохранить план TXT',command=save_text).pack(side='left');ttk.Button(r,text='Применить к шкале',command=apply_plan,style='Accent.TButton').pack(side='right')
+    @vlog.track('render','auto')
     def auto(self):
         if self.busy:return
         if not self.media:mb.showinfo('Автомонтаж','Импортируй видео.');return
@@ -453,6 +493,7 @@ class Studio(tk.Tk):
         except ValueError:mb.showerror('Ошибка','Введи число секунд.');return
         paths=self.media[:]; template=self.template.get(); music=self.p.music; fmt=self.p.format
         self.worker(lambda:('project',auto_project(paths,template,music,target,fmt=fmt)))
+    @vlog.track('render','batch')
     def batch(self):
         if self.busy:return
         if not self.media:mb.showinfo('Пакет','Импортируй видео.');return
@@ -467,12 +508,14 @@ class Studio(tk.Tk):
                 self.report(i*25,f'Ролик {i+1}/4: {template}'); p=auto_project(paths,template,music,target,i,fmt,cache); base=Path(folder)/f'vortex_{i+1:02d}'; p.save(str(base)+'.vortex.json'); export(p,str(base)+'.mp4',lambda pct,s:self.report(i*25+pct/4,f'{i+1}/4: {s}'))
             return ('message',f'Создано 4 MP4 и 4 проекта: {folder}')
         self.worker(task)
+    @vlog.track('render','render')
     def render(self):
         if self.busy:return
         if not self.p.clips:mb.showinfo('Экспорт','Добавь видео.');return
         path=fd.asksaveasfilename(defaultextension='.mp4',filetypes=[('MP4','*.mp4')]);
         if path:
             p=copy.deepcopy(self.p); self.worker(lambda:('message',f'Видео сохранено: {export(p,path,self.report)}'))
+    @vlog.track('render','play')
     def play(self):
         if self.busy or not self.p.clips:return
         p=copy.deepcopy(self.p)
@@ -498,11 +541,15 @@ class Studio(tk.Tk):
                 elif kind=='progress':self.progress['value']=event[1]; self.status.config(text=event[2])
                 elif kind=='error':self.busy=False; self.status.config(text='Ошибка'); mb.showerror('Ошибка обработки',event[1])
                 elif kind=='done':
-                    self.busy=False; self.progress['value']=100; self.status.config(text='Готово'); typ,value=event[1]
+                    self.busy=False; self.progress['value']=100; self.status.config(text='Готово'); typ,value=event[1];vlog.event('app','Background result: %s',typ)
                     if typ=='project':self.snapshot(); self.p=value; self.selected=0 if value.clips else None; self.playhead=0; self.refresh()
                     elif typ=='ai_plan':self.ai_review(value)
                     else:mb.showinfo('Vortex Studio',value)
         except queue.Empty:pass
         self.after(50,self.poll)
 
-if __name__=='__main__':Studio().mainloop()
+if __name__=='__main__':
+    try:
+        Studio().mainloop()
+    finally:
+        vlog.event('app','Main loop ended')

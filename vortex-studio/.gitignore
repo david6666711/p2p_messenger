@@ -17,3 +17,7 @@ bin/
 exports/
 
 VortexStudio_media/
+
+logs/
+*.log
+*.log.[0-9]*
