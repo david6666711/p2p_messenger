@@ -2,12 +2,14 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.9 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.10 startup')
 import ai_director
 import clipboard_media
 import ai_studio
 import external_apis
 import connection_center
+import startup
+import ui_icons
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -29,7 +31,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.9')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.10')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
@@ -41,6 +43,7 @@ class Studio(tk.Tk):
         self.preview_id=0; self.preview_active=False; self.preview_pending=None; self.playhead=0; self.photo=None; self.drag=None
         self.protocol('WM_DELETE_WINDOW',self.close_studio)
         self.configure_styles()
+        self.icons={}
         self.build()
         self.after(50,self.poll)
         self.bind('<Control-s>',lambda _:self.save())
@@ -80,14 +83,18 @@ class Studio(tk.Tk):
         self.style.configure('Value.TLabel', background=PANEL2, foreground=FG, font=('Segoe UI Semibold', 12))
         self.style.configure('Chip.TLabel', background=PANEL2, foreground=ACC2, font=('Segoe UI', 9, 'bold'))
         self.style.configure('TLabel', background=PANEL, foreground=FG)
-        self.style.configure('TButton', padding=(10,7), background=PANEL2, foreground=FG, relief='flat', borderwidth=0)
+        self.style.configure('TButton', font=('Segoe UI',11), padding=(10,8), background=PANEL2, foreground=FG, relief='flat', borderwidth=0)
         self.style.map('TButton', background=[('active', '#27314b')])
-        self.style.configure('Accent.TButton', padding=(12,8), background=ACC, foreground='white', relief='flat', borderwidth=0)
+        self.style.configure('Accent.TButton', font=('Segoe UI',11,'bold'), padding=(12,9), background=ACC, foreground='white', relief='flat', borderwidth=0)
         self.style.map('Accent.TButton', background=[('active', '#6d49ff')])
         self.style.configure('Sidebar.TButton', padding=(12,8), background=PANEL2, foreground=FG, relief='flat', borderwidth=0)
         self.style.map('Sidebar.TButton', background=[('active', '#25304b')])
         self.style.configure('Danger.TButton', padding=(12,8), background='#65263a', foreground='white', relief='flat', borderwidth=0)
         self.style.map('Danger.TButton', background=[('active', '#7c3148')])
+        self.style.configure('Tool.TButton',padding=(4,7),font=('Segoe UI',10,'bold'),background=PANEL2,foreground=FG,borderwidth=0)
+        self.style.map('Tool.TButton',background=[('active','#334363')])
+        self.style.configure('ToolAccent.TButton',padding=(4,7),font=('Segoe UI',10,'bold'),background='#6535a8',foreground=FG,borderwidth=0)
+        self.style.map('ToolAccent.TButton',background=[('active','#8646d0')])
         self.style.configure('Treeview', background=PANEL, fieldbackground=PANEL, foreground=FG, rowheight=28, borderwidth=0)
         self.style.map('Treeview', background=[('selected', '#324169')])
         self.style.configure('TEntry', fieldbackground=PANEL2, foreground=FG, insertcolor=FG)
@@ -101,43 +108,49 @@ class Studio(tk.Tk):
 
     def build(self):
         self.configure(bg=BG)
-        self.geometry('1440x880'); self.minsize(1000,700)
+        sw,sh=self.winfo_screenwidth(),self.winfo_screenheight()
+        self.geometry(f'{min(1440,sw-40)}x{min(900,sh-85)}'); self.minsize(min(1000,sw-40),min(700,sh-85))
         self.style.configure('TNotebook', background=BG, borderwidth=0)
         self.style.configure('TNotebook.Tab', padding=(12,7), background=PANEL2, foreground=MUTED)
         self.style.map('TNotebook.Tab', background=[('selected',PANEL)],foreground=[('selected',ACC2)])
         def label(parent,text,color=FG,size=10,bold=False):
             return tk.Label(parent,text=text,bg=PANEL,fg=color,font=('Segoe UI',size,'bold' if bold else 'normal'))
-        def button(parent,text,cmd,accent=False):
-            return ttk.Button(parent,text=text,command=cmd,style='Accent.TButton' if accent else 'TButton')
+        def button(parent,text,cmd,accent=False,icon_name=None,tool=False):
+            style=('ToolAccent.TButton' if accent else 'Tool.TButton') if tool else ('Accent.TButton' if accent else 'TButton')
+            opts={}
+            if icon_name:
+                k=(icon_name,tool,accent)
+                if k not in self.icons:self.icons[k]=ui_icons.icon(self,icon_name,30 if tool else 19,'#ffffff' if accent else ACC2)
+                opts={'image':self.icons[k],'compound':'top' if tool else 'left'}
+            return ttk.Button(parent,text=text,command=cmd,style=style,**opts)
         def card(parent):return tk.Frame(parent,bg=PANEL,highlightthickness=1,highlightbackground=BORDER)
         bar=card(self);bar.pack(fill='x',padx=8,pady=(8,4))
         label(bar,'◈ VORTEX',ACC2,18,True).pack(side='left',padx=14,pady=10)
-        label(bar,'STUDIO / CYBERPUNK PRO',MUTED,10,True).pack(side='left')
-        for t,cmd in [('Новый',self.new),('Открыть',self.open),('Сохранить',self.save),('↶',self.undo)]:button(bar,t,cmd).pack(side='left',padx=2)
-        button(bar,'ЭКСПОРТ MP4',self.render,True).pack(side='right',padx=10)
+        for t,cmd,ic in [('Новый',self.new,'new'),('Открыть',self.open,'folder'),('Сохранить',self.save,'save'),('Отмена',self.undo,'undo')]:button(bar,t,cmd,icon_name=ic).pack(side='left',padx=2)
+        button(bar,'ЭКСПОРТ MP4',self.render,True,'export').pack(side='right',padx=10)
         self.fmt=tk.StringVar(value=self.p.format); f=ttk.Combobox(bar,textvariable=self.fmt,values=list(FORMATS),state='readonly',width=16);f.pack(side='right');f.bind('<<ComboboxSelected>>',self.change_format)
         # Workspace controls and independently switchable panels.
         nav=card(self);nav.pack(fill='x',padx=8,pady=4)
-        for t in ['Монтаж','Цвет','Анимация','Аудио','AI / API','Плагины']:
-            button(nav,t,lambda t=t:self.workspace(t)).pack(side='left',padx=3,pady=4)
-        button(nav,'◈ AI STUDIO',lambda:ai_studio.open_workspace(self),True).pack(side='left',padx=3,pady=4)
-        button(nav,'API +',lambda:connection_center.open_center(self),True).pack(side='left',padx=3,pady=4)
-        button(nav,'Логи',self.open_logs).pack(side='left',padx=3,pady=4)
-        self.stat_duration=label(nav,'0.0 с',ACC2,10,True);self.stat_duration.pack(side='right',padx=10)
-        self.stat_timeline=label(nav,'0',ACC,10,True);self.stat_timeline.pack(side='right');label(nav,'Сцены',MUTED).pack(side='right',padx=5)
-        self.stat_media=label(nav,'0',ACC2,10,True);self.stat_media.pack(side='right');label(nav,'Медиа',MUTED).pack(side='right',padx=5)
+        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('Логи','logs',self.open_logs,False)]
+        for i,(t,ic,cmd,accent) in enumerate(tools):
+            nav.columnconfigure(i,weight=1,uniform='workspace')
+            button(nav,t,cmd,accent,ic,True).grid(row=0,column=i,sticky='nsew',padx=3,pady=4)
+        stats=tk.Frame(nav,bg=PANEL);stats.grid(row=1,column=0,columnspan=len(tools),sticky='ew',padx=8,pady=(0,4))
+        self.stat_duration=label(stats,'0.0 с',ACC2,10,True);self.stat_duration.pack(side='right',padx=10)
+        self.stat_timeline=label(stats,'0',ACC,10,True);self.stat_timeline.pack(side='right');label(stats,'Сцены',MUTED).pack(side='right',padx=5)
+        self.stat_media=label(stats,'0',ACC2,10,True);self.stat_media.pack(side='right');label(stats,'Медиа',MUTED).pack(side='right',padx=5)
         # Reserve timeline height before expanding center.
         status=card(self);status.pack(side='bottom',fill='x',padx=8,pady=(4,8));self.status=label(status,'Готово',MUTED);self.status.pack(side='left',padx=10,pady=6);self.progress=ttk.Progressbar(status,length=220);self.progress.pack(side='right',padx=10)
         bottom=card(self);bottom.pack(side='bottom',fill='x',padx=8,pady=4)
         row=tk.Frame(bottom,bg=PANEL);row.pack(fill='x',padx=8,pady=5);label(row,'02 / TIMELINE',ACC2,11,True).pack(side='left',padx=5)
-        for t,cmd in [('◀',lambda:self.move(-1)),('▶',lambda:self.move(1)),('Разрезать',self.split),('Копия',self.duplicate),('Удалить',self.delete)]:button(row,t,cmd).pack(side='left',padx=2)
+        for t,cmd,ic in [('',lambda:self.move(-1),'left'),('',lambda:self.move(1),'right'),('Разрезать',self.split,'cut'),('Копия',self.duplicate,'copy'),('Удалить',self.delete,'delete')]:button(row,t,cmd,icon_name=ic).pack(side='left',padx=2)
         self.timeline=tk.Canvas(bottom,height=132,bg='#090d18',highlightthickness=0);self.timeline.pack(fill='x',padx=8);sc=ttk.Scrollbar(bottom,orient='horizontal',command=self.timeline.xview);sc.pack(fill='x',padx=8,pady=3);self.timeline.configure(xscrollcommand=sc.set);self.timeline.bind('<Button-1>',self.timeline_click);self.timeline.bind('<ButtonRelease-1>',self.timeline_release);self.timeline.bind('<Configure>',lambda _:self.draw_timeline())
         main=ttk.Panedwindow(self,orient='horizontal');main.pack(fill='both',expand=True,padx=8,pady=4)
         left=card(main);mid=card(main);right=card(main);main.add(left,weight=2);main.add(mid,weight=5);main.add(right,weight=3)
         left_tabs=ttk.Notebook(left);left_tabs.pack(fill='both',expand=True,padx=5,pady=5)
         media=tk.Frame(left_tabs,bg=PANEL);auto=tk.Frame(left_tabs,bg=PANEL);left_tabs.add(media,text='Медиа');left_tabs.add(auto,text='Автомонтаж');self.left_tabs=left_tabs
         label(media,'01 / MEDIA BIN',ACC2,11,True).pack(anchor='w',padx=8,pady=8)
-        button(media,'+ Импорт видео',self.import_media,True).pack(fill='x',padx=8,pady=4)
+        button(media,'Импорт видео',self.import_media,True,'folder').pack(fill='x',padx=8,pady=4)
         button(media,'Вставить из буфера · Ctrl+V',self.paste_media).pack(fill='x',padx=8,pady=4)
         button(media,'AI / API',self.ai_dialog).pack(fill='x',padx=8,pady=4)
         self.media_list=tk.Listbox(media,bg='#0a0e19',fg=FG,selectbackground=ACC,selectforeground='white',relief='flat',exportselection=False,selectmode='extended',height=6);self.media_list.pack(fill='both',expand=True,padx=8,pady=6);self.media_list.bind('<Double-Button-1>',lambda _:self.add_media())
@@ -149,7 +162,7 @@ class Studio(tk.Tk):
         label(mid,'PROGRAM MONITOR  /  VORTEX',ACC2,11,True).pack(anchor='w',padx=10,pady=8)
         self.screen=tk.Label(mid,bg='#05070d',fg=MUTED,text='V O R T E X\n\nИмпортируй видео для начала монтажа',font=('Segoe UI',13));self.screen.pack(fill='both',expand=True,padx=8,pady=5)
         self.scrub=tk.DoubleVar();self.scrubber=ttk.Scale(mid,from_=0,to=1,variable=self.scrub,command=self.scrub_event);self.scrubber.pack(fill='x',padx=10,pady=4)
-        row=tk.Frame(mid,bg=PANEL);row.pack(fill='x',padx=8,pady=5);self.time=label(row,'00.0 / 00.0',ACC2,10,True);self.time.pack(side='left');button(row,'▶ Просмотр',self.play,True).pack(side='right')
+        row=tk.Frame(mid,bg=PANEL);row.pack(fill='x',padx=8,pady=5);self.time=label(row,'00.0 / 00.0',ACC2,10,True);self.time.pack(side='left');button(row,'Просмотр',self.play,True,'play').pack(side='right')
         self.inspector=ttk.Notebook(right);self.inspector.pack(fill='both',expand=True,padx=5,pady=5)
         tabs={}
         for name in ['Свойства','Цвет','Анимация','Аудио','Плагины']:
@@ -239,9 +252,9 @@ class Studio(tk.Tk):
             try:self.p.save(path); self.status.config(text='Проект сохранён')
             except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Ошибка',str(e))
     @vlog.track('app','open')
-    def open(self):
+    def open(self,path=None):
         if self.busy:return
-        path=fd.askopenfilename(filetypes=[('Проект Vortex','*.json')]);
+        if path is None:path=fd.askopenfilename(filetypes=[('Проект Vortex','*.json')]);
         if path:
             try:
                 p=Project.load(path); self.snapshot(); self.p=p; self.selected=None
@@ -555,6 +568,13 @@ class Studio(tk.Tk):
 
 if __name__=='__main__':
     try:
-        Studio().mainloop()
+        mode,path=startup.choose_mode()
+        if mode:
+            app=Studio()
+            if mode=='open':app.after(100,lambda:app.open(path))
+            elif mode=='ai':app.after(100,lambda:ai_studio.open_workspace(app))
+            elif mode=='connections':app.after(100,lambda:connection_center.open_center(app))
+            elif mode=='plugins':app.after(100,lambda:app.workspace('Плагины'))
+            app.mainloop()
     finally:
         vlog.event('app','Main loop ended')

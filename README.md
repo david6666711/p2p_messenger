@@ -1,4 +1,4 @@
-# VORTEX STUDIO 0.9 — Universal API Engine
+# VORTEX STUDIO 0.10 — Universal API Engine
 
 Самостоятельная видеостудия: Python, Tkinter, FFmpeg, Cyberpunk UI, монтаж, анимация масштаба, плагины, AI Director, Media Hunter и логи. В этой ветке нет файлов мессенджера.
 
@@ -7,7 +7,7 @@
 ```cmd
 git clone --depth 1 -b vortex-studio-pro --single-branch https://github.com/david6666711/p2p_messenger.git VortexStudioPro && cd VortexStudioPro && INSTALL.bat
 ```
-Следующие запуски: START.bat. Обновление: git pull --ff-only origin vortex-studio-pro.
+Следующие запуски: START.bat. Перед редактором открывается Start Center: новый монтаж, AI Studio, открытие проекта, внешние API, плагины и диагностика. Большие кнопки и собственные графические иконки не требуют дополнительных библиотек. Обновление: git pull --ff-only origin vortex-studio-pro.
 
 ## Внешние API
 Кнопка **API +** открывает Connection Center. Ключи хранятся в памяти; вставка из буфера и проверка соединения. Для Spotify нужны Client ID и Client Secret, для Fish Audio — API key и ID разрешённого голоса. Ключи можно задать переменными окружения PEXELS_API_KEY, PIXABAY_API_KEY, FREESOUND_API_KEY, YOUTUBE_API_KEY, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, FISH_API_KEY.
