@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.14 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.15 startup')
 import ai_director
 import clipboard_media
 import ai_studio
@@ -16,6 +16,7 @@ import player_control
 import mini_studio
 import discovery_center
 import windows_ui
+import creator_center
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -37,7 +38,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.14')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.15')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
@@ -76,6 +77,8 @@ class Studio(tk.Tk):
         self.refresh()
 
     def close_studio(self):
+        if self.busy and getattr(self,'creator_window',None) is not None:
+            mb.showinfo('Creator Farm','Сначала останови очередь и дождись завершения текущего шага.');return
         self.mcp_bridge.stop()
         vlog.event('app','Application closed; busy=%s',self.busy)
         self.destroy()
@@ -160,7 +163,7 @@ class Studio(tk.Tk):
         self.fmt=tk.StringVar(value=self.p.format); f=ttk.Combobox(bar,textvariable=self.fmt,values=list(FORMATS),state='readonly',width=16);f.pack(side='right');f.bind('<<ComboboxSelected>>',self.change_format)
         # Workspace controls and independently switchable panels.
         nav=card(self);nav.pack(fill='x',padx=8,pady=4)
-        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('ChatGPT','ai',lambda:chatgpt_center.open_center(self),True),('MINI','film',lambda:mini_studio.open_mini(self),True),('Поиск','folder',lambda:discovery_center.open_center(self),True),('Логи','logs',self.open_logs,False)]
+        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('ChatGPT','ai',lambda:chatgpt_center.open_center(self),True),('MINI','film',lambda:mini_studio.open_mini(self),True),('Поиск','folder',lambda:discovery_center.open_center(self),True),('CREATOR','film',lambda:creator_center.open_center(self),True),('Логи','logs',self.open_logs,False)]
         for i,(t,ic,cmd,accent) in enumerate(tools):
             nav.columnconfigure(i,weight=1,uniform='workspace')
             button(nav,t,cmd,accent,ic,True).grid(row=0,column=i,sticky='nsew',padx=3,pady=4)
@@ -625,6 +628,7 @@ if __name__=='__main__':
             if mode=='open':app.after(100,lambda:app.open(path))
             elif mode=='ai':app.after(100,lambda:ai_studio.open_workspace(app))
             elif mode=='connections':app.after(100,lambda:connection_center.open_center(app))
+            elif mode=='creator':app.after(100,lambda:creator_center.open_center(app))
             elif mode=='mini':app.after(100,lambda:mini_studio.open_mini(app))
             elif mode=='chatgpt':app.after(100,lambda:chatgpt_center.open_center(app))
             elif mode=='plugins':app.after(100,lambda:app.workspace('Плагины'))

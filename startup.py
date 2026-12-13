@@ -38,7 +38,7 @@ def choose_mode():
     tk.Label(header,image=logo,bg=BG).pack(side="left",padx=(0,16))
     title=tk.Frame(header,bg=BG);title.pack(side="left")
     tk.Label(title,text="V O R T E X  /  STUDIO",font=("Segoe UI",25,"bold"),fg=CYAN,bg=BG).pack(anchor="w")
-    tk.Label(title,text="CYBERPUNK PRO   //   0.14   //   START CENTER",font=("Segoe UI",11),fg=PURPLE,bg=BG).pack(anchor="w")
+    tk.Label(title,text="CYBERPUNK PRO   //   0.15   //   START CENTER",font=("Segoe UI",11),fg=PURPLE,bg=BG).pack(anchor="w")
     tk.Frame(w,bg=PURPLE,height=2).pack(fill="x",padx=24)
     tk.Label(w,text="ВЫБЕРИ РАБОЧЕЕ ПРОСТРАНСТВО",font=("Segoe UI",11,"bold"),fg="#a6b6d4",bg=BG).pack(anchor="w",padx=24,pady=(12,3))
     footer=tk.Frame(w,bg=BG);footer.pack(side="bottom",fill="x",padx=24,pady=(4,16))
@@ -46,7 +46,7 @@ def choose_mode():
     ttk.Button(footer,text="Выход",style="Exit.TButton",command=w.destroy).pack(side="right")
     grid=tk.Frame(w,bg=BG);grid.pack(fill="both",expand=True,padx=18,pady=4)
     for col in range(2):grid.columnconfigure(col,weight=1,uniform="cards")
-    for row in range(4):grid.rowconfigure(row,weight=1,uniform="cards")
+    for row in range(5):grid.rowconfigure(row,weight=1,uniform="cards")
     cards=[
         ("film","Новый монтаж","Таймлайн, титры, экспорт",lambda:finish("editor")),
         ("ai","AI STUDIO","Поиск медиа и ИИ-режиссёр",lambda:finish("ai")),
@@ -55,6 +55,7 @@ def choose_mode():
         ("puzzle","Плагины","Эффекты и инструменты",lambda:finish("plugins")),
         ("ai","ChatGPT / MCP","Вход и частное управление",lambda:finish("chatgpt")),
         ("film","MINI STUDIO","Быстрое AI-производство",lambda:finish("mini")),
+        ("ai","CREATOR FARM","Очередь AI-видеопроектов",lambda:finish("creator")),
         ("logs","Диагностика","Открыть папку logs",logs),
     ]
     for i,(name,heading,detail,cmd) in enumerate(cards):
