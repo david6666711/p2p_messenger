@@ -1,5 +1,5 @@
 """Import existing local media paths from the clipboard; no network downloads."""
-import os
+import os,time
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
@@ -14,7 +14,10 @@ def windows_files():
     u.GetClipboardData.argtypes=[w.UINT]; u.GetClipboardData.restype=w.HANDLE
     u.CloseClipboard.argtypes=[]; u.CloseClipboard.restype=w.BOOL
     s.DragQueryFileW.argtypes=[w.HANDLE,w.UINT,w.LPWSTR,w.UINT]; s.DragQueryFileW.restype=w.UINT
-    if not u.OpenClipboard(None): return []
+    for attempt in range(5):
+        if u.OpenClipboard(None):break
+        time.sleep(.025)
+    else:return []
     try:
         handle=u.GetClipboardData(15) # CF_HDROP
         if not handle: return []
@@ -28,7 +31,7 @@ def windows_files():
 def media_paths(items):
     result=[]
     for item in items:
-        value=item.strip().strip('"').strip()
+        value=os.fspath(item).strip().strip('"').strip()
         if value.lower().startswith('file://'):
             u=urlsplit(value)
             if u.netloc not in ('','localhost'): continue

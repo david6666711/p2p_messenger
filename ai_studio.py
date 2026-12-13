@@ -13,7 +13,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
     if app.busy:
         return
     w = tk.Toplevel(app)
-    w.title("VORTEX / AI STUDIO 0.13.1")
+    w.title("VORTEX / AI STUDIO 0.14")
     w.geometry("1080x770")
     w.minsize(850, 620)
     w.configure(bg="#070a12")

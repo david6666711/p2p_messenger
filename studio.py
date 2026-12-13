@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.13.1 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.14 startup')
 import ai_director
 import clipboard_media
 import ai_studio
@@ -15,6 +15,7 @@ import mcp_bridge
 import player_control
 import mini_studio
 import discovery_center
+import windows_ui
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -36,7 +37,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.13.1')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.14')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
@@ -58,11 +59,20 @@ class Studio(tk.Tk):
         self.mcp_bridge=mcp_bridge.Bridge(self)
         self.build()
         self.after(50,self.poll)
-        self.bind('<Control-s>',lambda _:self.save())
-        self.bind('<Control-o>',lambda _:self.open())
-        self.bind('<Control-z>',lambda _:self.undo())
+        windows_ui.install(self)
+        windows_ui.add_menu(self)
+        self.dnd_enabled=windows_ui.setup_media(self)
+        def shortcut(event,fn):
+            if event.widget.winfo_toplevel()!=self or self.grab_current():return
+            if windows_ui.is_text(event.widget):return
+            fn();return 'break'
+        self.bind('<Control-s>',lambda e:shortcut(e,self.save))
+        self.bind('<Control-o>',lambda e:shortcut(e,self.open))
+        self.bind('<Control-z>',lambda e:shortcut(e,self.undo))
         self.bind('<Control-v>',self.paste_media_shortcut)
         self.bind('<Control-V>',self.paste_media_shortcut)
+        self.bind('<Control-Cyrillic_em>',self.paste_media_shortcut)
+        self.bind('<Shift-Insert>',self.paste_media_shortcut)
         self.refresh()
 
     def close_studio(self):
@@ -283,11 +293,19 @@ class Studio(tk.Tk):
             except Exception as e:vlog.failure('app','Editor action',e);mb.showerror('Ошибка',str(e))
     @vlog.track('media','import_media')
     def import_media(self):
-        for path in fd.askopenfilenames(filetypes=VIDEO):
-            if path not in self.media:self.media.append(path); self.media_list.insert('end',Path(path).name)
+        if self.busy:return
+        self.add_import_paths(fd.askopenfilenames(parent=self,filetypes=VIDEO))
+    def add_import_paths(self,paths):
+        if self.busy:return 0
+        count=0
+        for path in clipboard_media.media_paths(paths):
+            if path not in self.media:
+                self.media.append(path);self.media_list.insert('end',Path(path).name);count+=1
         self.stat_media.config(text=str(len(self.media)))
+        self.left_tabs.select(0);self.status.config(text=f'Добавлено видео: {count}')
+        return count
     def paste_media_shortcut(self,event):
-        if isinstance(event.widget,(tk.Entry,ttk.Entry,ttk.Combobox,tk.Text,tk.Spinbox,ttk.Spinbox)): return
+        if windows_ui.is_text(event.widget) or event.widget.winfo_toplevel()!=self or self.grab_current():return
         self.paste_media(); return 'break'
     @vlog.track('media','paste_media')
     def paste_media(self):
@@ -295,12 +313,8 @@ class Studio(tk.Tk):
         paths=clipboard_media.read_media(self)
         if not paths:
             mb.showinfo('Буфер обмена','Скопируй видеофайлы в Проводнике или их полные пути. Ссылки на сайты не импортируются.');return
-        count=0
-        for path in paths:
-            if path not in self.media:
-                self.media.append(path); self.media_list.insert('end',Path(path).name);count+=1
-        self.stat_media.config(text=str(len(self.media)))
-        self.left_tabs.select(0); self.status.config(text=f'Из буфера добавлено: {count}')
+        count=self.add_import_paths(paths)
+        self.status.config(text=f'Из буфера добавлено: {count}')
     @vlog.track('app','add_media')
     def add_media(self):
         if self.busy:return
