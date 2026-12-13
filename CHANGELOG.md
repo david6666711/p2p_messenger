@@ -1,3 +1,10 @@
+## 0.12 — Mini Studio & Player
+
+- Отдельное компактное окно AI-производства, быстрые действия и статус.
+- Тёмные выпадающие списки и улучшенные поля ввода.
+- Системный / пользовательский видеоплеер, автозапуск после экспорта, просмотр после применения AI-плана.
+- Восстановление авторизованного ChatGPT при запуске.
+
 ## 0.11 — ChatGPT Connect & Private MCP
 
 - Official browser OAuth with PKCE, ID-token verification, model discovery and streamed Responses.

@@ -7,12 +7,14 @@ import vortex_logs as vlog
 
 def open_center(app):
     if app.busy:return
-    w=tk.Toplevel(app);w.title("VORTEX / CHATGPT CONNECT");w.geometry("720x580");w.transient(app);w.grab_set()
+    w=tk.Toplevel(app);w.title("VORTEX / CHATGPT CONNECT");w.geometry("760x650");w.transient(app);w.grab_set()
     panel=ttk.Frame(w,padding=18);panel.pack(fill="both",expand=True)
     ttk.Label(panel,text="CHATGPT CONNECT / MCP",font=("Segoe UI",18,"bold"),foreground="#35d4ff").pack(anchor="w",pady=8)
     status=tk.StringVar(value="");profile=tk.StringVar();model=tk.StringVar(value=app.ai_models.get("ChatGPT","auto"))
     ttk.Label(panel,text="Вход открывает официальный сайт OpenAI. Использование плана зависит от аккаунта и лимитов.",wraplength=650).pack(anchor="w",pady=4)
+    ttk.Label(panel,text="Аккаунт ChatGPT").pack(anchor="w",pady=(6,0))
     picker=ttk.Combobox(panel,textvariable=profile,state="readonly");picker.pack(fill="x",pady=4)
+    ttk.Label(panel,text="Модель").pack(anchor="w",pady=(6,0))
     catalog=ttk.Combobox(panel,textvariable=model,state="readonly");catalog.pack(fill="x",pady=4)
     q=queue.Queue();pending=False;buttons=[];profiles=[]
     def refresh():

@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.11 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.12 startup')
 import ai_director
 import clipboard_media
 import ai_studio
@@ -12,6 +12,8 @@ import startup
 import ui_icons
 import chatgpt_center
 import mcp_bridge
+import player_control
+import mini_studio
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -33,7 +35,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.11')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.12')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
@@ -41,6 +43,12 @@ class Studio(tk.Tk):
         self.ai_provider='OpenRouter'
         self.external_keys=external_apis.initial();self.allow_freesound=False;self.last_narration=''
         self.ai_models=dict(ai_director.DEFAULT_MODELS)
+        self.player_config=player_control.load();self.last_video=None;self.mini_window=None;self.ai_task_status=''
+        try:
+            import chatgpt_login
+            auth=chatgpt_login.summary()
+            if auth['connected'] and auth['plan']:self.ai_provider='ChatGPT'
+        except Exception as e:vlog.failure('api','Restore ChatGPT selection',e)
         self.p=Project(); self.media=[]; self.selected=None; self.history=[]; self.events=queue.Queue(); self.busy=False
         self.preview_id=0; self.preview_active=False; self.preview_pending=None; self.playhead=0; self.photo=None; self.drag=None
         self.protocol('WM_DELETE_WINDOW',self.close_studio)
@@ -102,7 +110,13 @@ class Studio(tk.Tk):
         self.style.configure('Treeview', background=PANEL, fieldbackground=PANEL, foreground=FG, rowheight=28, borderwidth=0)
         self.style.map('Treeview', background=[('selected', '#324169')])
         self.style.configure('TEntry', fieldbackground=PANEL2, foreground=FG, insertcolor=FG)
-        self.style.configure('TCombobox', fieldbackground=PANEL2, foreground=FG)
+        self.style.configure('TCombobox', fieldbackground=PANEL2, foreground=FG, background=PANEL2, arrowcolor=ACC2, padding=(7,5), selectbackground=ACC, selectforeground=FG)
+        self.style.map('TCombobox',fieldbackground=[('disabled','#111827'),('readonly',PANEL2)],foreground=[('disabled',MUTED),('readonly',FG)],background=[('active','#334363'),('readonly',PANEL2)],selectbackground=[('readonly',PANEL2)],selectforeground=[('readonly',FG)])
+        self.style.map('TEntry',fieldbackground=[('disabled','#111827'),('readonly',PANEL2)],foreground=[('disabled',MUTED),('readonly',FG)])
+        self.style.configure('TEntry',padding=(6,4))
+        self.style.configure('Treeview.Heading',background=PANEL2,foreground=ACC2,font=('Segoe UI',10,'bold'))
+        self.style.configure('Horizontal.TScrollbar',background=PANEL2,troughcolor=BG,arrowcolor=ACC2)
+        self.style.configure('Vertical.TScrollbar',background=PANEL2,troughcolor=BG,arrowcolor=ACC2)
         self.style.configure('TCheckbutton', background=PANEL, foreground=FG)
         self.style.configure('Horizontal.TProgressbar', background=ACC2, troughcolor=PANEL2, bordercolor=PANEL2, lightcolor=ACC2, darkcolor=ACC2)
         self.style.configure('Horizontal.TScale', background=PANEL)
@@ -135,7 +149,7 @@ class Studio(tk.Tk):
         self.fmt=tk.StringVar(value=self.p.format); f=ttk.Combobox(bar,textvariable=self.fmt,values=list(FORMATS),state='readonly',width=16);f.pack(side='right');f.bind('<<ComboboxSelected>>',self.change_format)
         # Workspace controls and independently switchable panels.
         nav=card(self);nav.pack(fill='x',padx=8,pady=4)
-        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('ChatGPT','ai',lambda:chatgpt_center.open_center(self),True),('Логи','logs',self.open_logs,False)]
+        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('ChatGPT','ai',lambda:chatgpt_center.open_center(self),True),('MINI','film',lambda:mini_studio.open_mini(self),True),('Логи','logs',self.open_logs,False)]
         for i,(t,ic,cmd,accent) in enumerate(tools):
             nav.columnconfigure(i,weight=1,uniform='workspace')
             button(nav,t,cmd,accent,ic,True).grid(row=0,column=i,sticky='nsew',padx=3,pady=4)
@@ -166,7 +180,7 @@ class Studio(tk.Tk):
         label(mid,'PROGRAM MONITOR  /  VORTEX',ACC2,11,True).pack(anchor='w',padx=10,pady=8)
         self.screen=tk.Label(mid,bg='#05070d',fg=MUTED,text='V O R T E X\n\nИмпортируй видео для начала монтажа',font=('Segoe UI',13));self.screen.pack(fill='both',expand=True,padx=8,pady=5)
         self.scrub=tk.DoubleVar();self.scrubber=ttk.Scale(mid,from_=0,to=1,variable=self.scrub,command=self.scrub_event);self.scrubber.pack(fill='x',padx=10,pady=4)
-        row=tk.Frame(mid,bg=PANEL);row.pack(fill='x',padx=8,pady=5);self.time=label(row,'00.0 / 00.0',ACC2,10,True);self.time.pack(side='left');button(row,'Просмотр',self.play,True,'play').pack(side='right')
+        row=tk.Frame(mid,bg=PANEL);row.pack(fill='x',padx=8,pady=5);self.time=label(row,'00.0 / 00.0',ACC2,10,True);self.time.pack(side='left');button(row,'Просмотр',self.play,True,'play').pack(side='right');button(row,'Плеер',lambda:player_control.settings(self),icon_name='play').pack(side='right',padx=4)
         self.inspector=ttk.Notebook(right);self.inspector.pack(fill='both',expand=True,padx=5,pady=5)
         tabs={}
         for name in ['Свойства','Цвет','Анимация','Аудио','Плагины']:
@@ -399,7 +413,7 @@ class Studio(tk.Tk):
     def clear_audio(self,attr):self.snapshot(); setattr(self.p,attr,''); self.refresh()
     def worker(self,func):
         if self.busy:return
-        self.busy=True; self.progress['value']=0; self.status.config(text='Обработка…')
+        self.ai_task_status='';self.busy=True; self.progress['value']=0; self.status.config(text='Обработка…')
         def job():
             try:self.events.put(('done',func()))
             except Exception as e:vlog.failure('render','Background editor task',e);self.events.put(('error',str(e)))
@@ -500,14 +514,15 @@ class Studio(tk.Tk):
         t.insert('end',f'Длительность: {sum(c.duration for c in clips):.1f} с\n\n')
         for i,c in enumerate(clips,1):t.insert('end',f'{i}. {Path(c.path).name} | {c.start:.2f}–{c.end:.2f} с | x{c.speed}\n{c.text}\n\n')
         t.insert('end','ТЕКСТ ДИКТОРА (без озвучки):\n'+narration);t.configure(state='disabled')
-        def apply_plan():
+        def apply_plan(play_after=False):
             if self.busy:return
             if self.p.clips and not mb.askyesno('Монтаж','Заменить текущую шкалу? Можно отменить Ctrl+Z.',parent=w):return
             vlog.event('api','Plan accepted: %d clips',len(clips));self.snapshot();self.p.clips=clips;self.selected=0;self.playhead=0;self.refresh();w.destroy()
+            if play_after:self.play()
         def save_text():
             path=fd.asksaveasfilename(parent=w,defaultextension='.txt',filetypes=[('Текст','*.txt')]);
             if path:Path(path).write_text(t.get('1.0','end'),encoding='utf-8')
-        r=ttk.Frame(f);r.pack(fill='x',pady=8);ttk.Button(r,text='Сохранить план TXT',command=save_text).pack(side='left');ttk.Button(r,text='Применить к шкале',command=apply_plan,style='Accent.TButton').pack(side='right')
+        r=ttk.Frame(f);r.pack(fill='x',pady=8);ttk.Button(r,text='Сохранить план TXT',command=save_text).pack(side='left');ttk.Button(r,text='Применить к шкале',command=apply_plan,style='Accent.TButton').pack(side='right');ttk.Button(r,text='Применить и смотреть',command=lambda:apply_plan(True)).pack(side='right',padx=5)
     @vlog.track('render','auto')
     def auto(self):
         if self.busy:return
@@ -531,25 +546,36 @@ class Studio(tk.Tk):
                 self.report(i*25,f'Ролик {i+1}/4: {template}'); p=auto_project(paths,template,music,target,i,fmt,cache); base=Path(folder)/f'vortex_{i+1:02d}'; p.save(str(base)+'.vortex.json'); export(p,str(base)+'.mp4',lambda pct,s:self.report(i*25+pct/4,f'{i+1}/4: {s}'))
             return ('message',f'Создано 4 MP4 и 4 проекта: {folder}')
         self.worker(task)
+    def open_last_video(self):
+        if self.busy:return
+        if not self.last_video:
+            path=fd.askopenfilename(filetypes=VIDEO)
+            if not path:return
+            self.last_video=path
+        self.launch_video(self.last_video)
+    def launch_video(self,path):
+        try:player_control.launch(path,self.player_config);self.status.config(text='Видео открыто в плеере')
+        except Exception as e:
+            vlog.failure('render','Launch video player',e)
+            mb.showerror('Плеер','Видео сохранено: '+str(path)+'\n\n'+str(e))
     @vlog.track('render','render')
     def render(self):
         if self.busy:return
         if not self.p.clips:mb.showinfo('Экспорт','Добавь видео.');return
-        path=fd.asksaveasfilename(defaultextension='.mp4',filetypes=[('MP4','*.mp4')]);
+        path=fd.asksaveasfilename(defaultextension='.mp4',filetypes=[('MP4','*.mp4')])
         if path:
-            p=copy.deepcopy(self.p); self.worker(lambda:('message',f'Видео сохранено: {export(p,path,self.report)}'))
+            p=copy.deepcopy(self.p)
+            self.worker(lambda:('exported',str(export(p,path,self.report))))
     @vlog.track('render','play')
     def play(self):
-        if self.busy or not self.p.clips:return
+        if self.busy:return
+        if not self.p.clips:
+            mb.showinfo('Предпросмотр','Добавь видео или примени монтажный план.');return
         p=copy.deepcopy(self.p)
         def task():
-            path=Path(tempfile.mkdtemp(prefix='vortex_preview_'))/'preview.mp4'; export(p,path,self.report,True)
-            try:subprocess.Popen([executable('ffplay'),'-autoexit','-window_title','VORTEX STUDIO | Preview',str(path)])
-            except RuntimeError:
-                import os
-                if hasattr(os,'startfile'):os.startfile(str(path))
-                else:subprocess.Popen(['xdg-open',str(path)])
-            return ('message','Предпросмотр открыт в видеоплеере.')
+            path=Path(tempfile.mkdtemp(prefix='vortex_preview_'))/'preview.mp4'
+            export(p,path,self.report,True)
+            return ('preview_video',str(path))
         self.worker(task)
     def poll(self):
         try:
@@ -567,6 +593,11 @@ class Studio(tk.Tk):
                     self.busy=False; self.progress['value']=100; self.status.config(text='Готово'); typ,value=event[1];vlog.event('app','Background result: %s',typ)
                     if typ=='project':self.snapshot(); self.p=value; self.selected=0 if value.clips else None; self.playhead=0; self.refresh()
                     elif typ=='ai_plan':self.ai_review(value)
+                    elif typ=='preview_video':self.last_video=value;self.launch_video(value)
+                    elif typ=='exported':
+                        self.last_video=value
+                        if self.player_config['auto_export']:self.launch_video(value)
+                        else:mb.showinfo('Экспорт','Видео сохранено: '+value)
                     else:mb.showinfo('Vortex Studio',value)
         except queue.Empty:pass
         self.after(50,self.poll)
@@ -579,6 +610,7 @@ if __name__=='__main__':
             if mode=='open':app.after(100,lambda:app.open(path))
             elif mode=='ai':app.after(100,lambda:ai_studio.open_workspace(app))
             elif mode=='connections':app.after(100,lambda:connection_center.open_center(app))
+            elif mode=='mini':app.after(100,lambda:mini_studio.open_mini(app))
             elif mode=='chatgpt':app.after(100,lambda:chatgpt_center.open_center(app))
             elif mode=='plugins':app.after(100,lambda:app.workspace('Плагины'))
             app.mainloop()

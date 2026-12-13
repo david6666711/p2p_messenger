@@ -6,12 +6,12 @@ import ai_director, media_hunter
 import external_apis
 import vortex_logs as vlog
 
-def open_workspace(app):
+def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=False):
     vlog.event('app','AI STUDIO opened')
     if app.busy:
         return
     w = tk.Toplevel(app)
-    w.title("VORTEX / AI STUDIO 0.9")
+    w.title("VORTEX / AI STUDIO 0.12")
     w.geometry("1080x770")
     w.minsize(850, 620)
     w.configure(bg="#070a12")
@@ -24,14 +24,14 @@ def open_workspace(app):
     ttk.Label(panel, text="Задание → запросы → найденные медиа → монтажный план").pack(anchor="w")
     brief = tk.Text(panel, height=3, bg="#1d2438", fg="#eef2ff", insertbackground="white", wrap="word")
     brief.pack(fill="x", pady=6)
-    brief.insert("1.0", "Кинематографичный тизер VORTEX: мрачный лес, остров, гроза, напряжённая музыка.")
+    brief.insert("1.0", initial_brief or getattr(app,"last_ai_brief","Кинематографичный тизер VORTEX: мрачный лес, остров, гроза, напряжённая музыка."))
     cfg = ttk.Frame(panel)
     cfg.pack(fill="x", pady=4)
     provider = tk.StringVar(value=app.ai_provider)
     model = tk.StringVar(value=app.ai_models[app.ai_provider])
     key = tk.StringVar(value=app.ai_keys[app.ai_provider])
     show = tk.BooleanVar(value=False)
-    vision = tk.BooleanVar(value=False)
+    vision = tk.BooleanVar(value=initial_vision)
     duration = tk.StringVar(value=app.target.get())
     combo = ttk.Combobox(cfg, values=list(ai_director.DEFAULT_MODELS), textvariable=provider, state="readonly", width=12)
     combo.pack(side="left", padx=3)
@@ -119,7 +119,7 @@ def open_workspace(app):
         if pending:return
         pending=True
         for b in buttons:b.config(state="disabled")
-        status.set("Работаю…")
+        status.set("Работаю…");app.ai_task_status="AI Studio: работа началась"
         def job():
             try:q.put(("done",fn()))
             except Exception as e:
@@ -135,8 +135,8 @@ def open_workspace(app):
                 while True:
                     event,value=q.get_nowait()
                     if event=="progress":
-                        status.set(value);continue
-                    pending=False
+                        status.set(value);app.ai_task_status=value;continue
+                    pending=False;app.ai_task_status=""
                     for b in buttons:b.config(state="normal")
                     if event=="error":
                         status.set("Ошибка: "+value);return
@@ -234,4 +234,8 @@ def open_workspace(app):
     add(row,"Загрузить выбранное",download_selected)
     add(row,"▶ Автопроизводство",auto,True)
     body.pack(fill="both", expand=True, before=rights)
-    w.protocol("WM_DELETE_WINDOW",lambda:None if pending else w.destroy())
+    def close():
+        if not pending:
+            app.last_ai_brief=brief.get("1.0","end").strip();app.ai_task_status="";w.destroy()
+    w.protocol("WM_DELETE_WINDOW",close)
+    if auto_start:w.after(180,auto)

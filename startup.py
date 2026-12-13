@@ -38,7 +38,7 @@ def choose_mode():
     tk.Label(header,image=logo,bg=BG).pack(side="left",padx=(0,16))
     title=tk.Frame(header,bg=BG);title.pack(side="left")
     tk.Label(title,text="V O R T E X  /  STUDIO",font=("Segoe UI",25,"bold"),fg=CYAN,bg=BG).pack(anchor="w")
-    tk.Label(title,text="CYBERPUNK PRO   //   0.11   //   START CENTER",font=("Segoe UI",11),fg=PURPLE,bg=BG).pack(anchor="w")
+    tk.Label(title,text="CYBERPUNK PRO   //   0.12   //   START CENTER",font=("Segoe UI",11),fg=PURPLE,bg=BG).pack(anchor="w")
     tk.Frame(w,bg=PURPLE,height=2).pack(fill="x",padx=24)
     tk.Label(w,text="ВЫБЕРИ РАБОЧЕЕ ПРОСТРАНСТВО",font=("Segoe UI",11,"bold"),fg="#a6b6d4",bg=BG).pack(anchor="w",padx=24,pady=(12,3))
     footer=tk.Frame(w,bg=BG);footer.pack(side="bottom",fill="x",padx=24,pady=(4,16))
@@ -54,6 +54,7 @@ def choose_mode():
         ("plug","Внешние API","Ключи, стоки, озвучка",lambda:finish("connections")),
         ("puzzle","Плагины","Эффекты и инструменты",lambda:finish("plugins")),
         ("ai","ChatGPT / MCP","Вход и частное управление",lambda:finish("chatgpt")),
+        ("film","MINI STUDIO","Быстрое AI-производство",lambda:finish("mini")),
         ("logs","Диагностика","Открыть папку logs",logs),
     ]
     for i,(name,heading,detail,cmd) in enumerate(cards):
