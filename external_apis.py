@@ -145,12 +145,15 @@ def check(provider,credentials):
         spotify_token(extra,key);return
     search(provider,KINDS[provider][0],"nature",credentials)
 
-def speech(key, reference, text):
+FISH_MODELS = ("s3-pro-free", "s3-pro", "drama-3")
+
+def speech(key, reference, text, model="s3-pro-free"):
+    if model not in FISH_MODELS:raise ValueError("Недопустимая модель Fish Audio")
     if not key or not reference.strip() or not text.strip():raise ValueError("Нужны ключ, ID разрешённого голоса и текст")
     if len(text)>4000:raise ValueError("До 4000 символов за запрос")
     vlog.remember_secret(key)
     data=json.dumps({"text":text,"reference_id":reference.strip(),"format":"mp3"},ensure_ascii=False).encode()
-    raw=call("https://api.fish.audio/v1/tts",{"Authorization":"Bearer "+key,"Content-Type":"application/json","model":"s3-pro"},data,cap=LIMIT)
+    raw=call("https://api.fish.audio/v1/tts",{"Authorization":"Bearer "+key,"Content-Type":"application/json","model":model},data,cap=LIMIT)
     root=new_session(); dest=root/"narration.mp3";dest.write_bytes(raw)
     if not probe(str(dest))["audio"]:
         dest.unlink(missing_ok=True);raise ValueError("Сервис не вернул аудио")

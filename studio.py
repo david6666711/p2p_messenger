@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.10 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.10.1 startup')
 import ai_director
 import clipboard_media
 import ai_studio
@@ -31,7 +31,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.10')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.10.1')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)

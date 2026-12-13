@@ -25,6 +25,11 @@ def open_center(app):
     er=ttk.Frame(panel);er.pack(fill="x",pady=6)
     ttk.Label(er,text="Spotify Client ID / Fish Audio Voice ID").pack(side="left")
     ttk.Entry(er,textvariable=extra).pack(side="left",fill="x",expand=True,padx=6)
+    fish_model=tk.StringVar(value=getattr(app,"fish_model","s3-pro-free"))
+    fr=ttk.Frame(panel);fr.pack(fill="x",pady=3)
+    ttk.Label(fr,text="Fish Audio — модель").pack(side="left")
+    ttk.Combobox(fr,textvariable=fish_model,values=api.FISH_MODELS,state="readonly",width=18).pack(side="left",padx=6)
+    ttk.Button(fr,text="Голос Sarah",command=lambda:extra.set("933563129e564b19a115bedd57b7406a") if p.get()=="Fish Audio" else status.set("Выбери Fish Audio")).pack(side="left")
     allow=tk.BooleanVar(value=getattr(app,"allow_freesound",False))
     def toggle():app.allow_freesound=allow.get()
     ttk.Checkbutton(panel,text="Freesound: подтверждаю некоммерческое использование API или наличие коммерческой лицензии",variable=allow,command=toggle).pack(anchor="w")
@@ -46,7 +51,7 @@ def open_center(app):
     previous=p.get()
     def save():
         k=key.get().strip();e=extra.get().strip()
-        app.external_keys[p.get()]=(k,e);vlog.remember_secret(k)
+        app.external_keys[p.get()]=(k,e);vlog.remember_secret(k);app.fish_model=fish_model.get()
         status.set("Настройки сохранены в памяти до закрытия студии")
         return k,e
     def load(_=None):
@@ -82,7 +87,7 @@ def open_center(app):
                 results[:]=data;table.delete(*table.get_children())
                 for i,r in enumerate(results):table.insert("","end",iid=str(i),values=(r.title,r.author,"Импорт" if r.asset else "Только ссылка"))
                 status.set(f"Найдено: {len(results)}")
-            elif mode=="check":status.set("API ответил успешно")
+            elif mode=="check":status.set("API ответил успешно"+(" — тестовое аудио: "+str(data) if data else ""))
             elif mode=="import":
                 path,asset=data
                 app.snapshot()
@@ -102,7 +107,15 @@ def open_center(app):
     def check():
         if not permitted():return
         provider=p.get();cred=save()
-        task(lambda:("check",api.check(provider,cred)))
+        if provider=="Fish Audio":
+            model=fish_model.get()
+            if not mb.askyesno("Проверка Fish Audio","Создать короткое тестовое аудио? "+("Бесплатный запрос с лимитами." if model=="s3-pro-free" else "Возможна оплата."),parent=w):return
+            k,e=cred
+            def test_voice():
+                path=api.speech(k,e,"Привет! Проверка подключения VORTEX STUDIO.",model)
+                return "check",path
+            task(test_voice)
+        else:task(lambda:("check",api.check(provider,cred)))
     def selected():
         s=table.selection();return results[int(s[0])] if s else None
     def source():
@@ -117,8 +130,10 @@ def open_center(app):
     def voice():
         if p.get()!="Fish Audio":status.set("Выбери Fish Audio");return
         text=narration.get("1.0","end").strip();k,e=save()
-        if not mb.askyesno("Озвучка","Запрос может быть платным. Подтверждаешь право использования выбранного голоса и отправку текста в Fish Audio? Дорожка диктора будет заменена.",parent=w):return
-        task(lambda:("voice",api.speech(k,e,text)))
+        model=fish_model.get()
+        cost="Бесплатная модель с лимитами и без гарантии доступности." if model=="s3-pro-free" else "Платная модель: запрос может списать API-кредит."
+        if not mb.askyesno("Озвучка",cost+" Подтверждаешь право использования голоса и отправку текста в Fish Audio? Дорожка диктора будет заменена.",parent=w):return
+        task(lambda:("voice",api.speech(k,e,text,model)))
     for parent,label,fn in [(sr,"Поиск",search),(actions,"Сохранить ключ",save),(actions,"Проверить API",check),(actions,"Открыть источник",source),(actions,"Импорт",download),(actions,"Создать озвучку",voice)]:
         b=ttk.Button(parent,text=label,command=fn);b.pack(side="left",padx=4);buttons.append(b)
     def close():
