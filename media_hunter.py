@@ -10,8 +10,8 @@ LIMIT = 60 * 1024 * 1024
 API = "https://commons.wikimedia.org/w/api.php"
 KINDS = {"video":"video", "image":"bitmap", "audio":"audio"}
 EXT = {"video/webm":".webm","video/mp4":".mp4","video/ogg":".ogv",
-       "image/jpeg":".jpg","image/png":".png","audio/mpeg":".mp3",
-       "audio/ogg":".ogg","audio/wav":".wav","audio/x-wav":".wav",
+       "image/jpeg":".jpg","image/png":".png","image/webp":".webp","audio/mpeg":".mp3",
+       "audio/ogg":".ogg","audio/opus":".opus","audio/webm":".webm","audio/wav":".wav","audio/x-wav":".wav",
        "audio/flac":".flac","audio/x-flac":".flac"}
 
 @dataclass(frozen=True)
@@ -55,52 +55,73 @@ def plain(value):
 
 def parse_results(data, kind):
     result = []
-    for page in data.get("query", {}).get("pages", []):
+    rejected = {}
+    pages = data.get("query", {}).get("pages", [])
+    def reject(reason):
+        rejected[reason] = rejected.get(reason, 0) + 1
+    for page in pages:
         try:
             item = page["imageinfo"][0]
             meta = item.get("extmetadata", {})
             def get(k):
                 return plain(meta.get(k, {}).get("value", ""))
             lic = get("LicenseShortName")
-            # Conservative allowlist: no NC, ND, SA or unknown licenses.
+            if lic in ("CC0 1.0", "CC0 1.0 Universal"):lic = "CC0"
+            if lic.casefold()=="public domain":lic="Public domain"
             if not (lic in ("CC0", "Public domain") or re.fullmatch(r"CC BY (?:2\.0|2\.5|3\.0|4\.0)", lic)):
-                continue
-            if get("Restrictions"):
-                continue
+                reject("license");continue
+            if get("Restrictions").casefold() not in ("","none","no restrictions"):
+                reject("restrictions");continue
             mime = item["mime"]
             if mime not in EXT or not mime.startswith(kind + "/"):
-                continue
+                reject("format");continue
             size = int(item["size"])
             url, source = item["url"], item["descriptionurl"]
             author = get("Artist")
-            if not (0 < size <= LIMIT and allowed(url, "upload.wikimedia.org") and allowed(source, "commons.wikimedia.org")):
-                continue
+            if not 0 < size <= LIMIT:
+                reject("size");continue
+            if not (allowed(url,"upload.wikimedia.org") and allowed(source,"commons.wikimedia.org")):
+                reject("host");continue
             license_url = get("LicenseUrl")
-            if lic.startswith("CC BY ") and (not author or not allowed(license_url, "creativecommons.org")):
-                continue
+            if license_url.startswith("http://creativecommons.org/"):
+                license_url="https://"+license_url[len("http://"):]
+            if lic.startswith("CC BY ") and (not author or not allowed(license_url,"creativecommons.org")):
+                reject("attribution");continue
             result.append(Asset(kind, plain(page["title"]), url, source, author or "Не указан", lic, license_url, mime, size))
-        except (KeyError, ValueError, TypeError, IndexError):
-            continue
+        except (KeyError, ValueError, TypeError, IndexError, AttributeError):
+            reject("metadata")
+    vlog.event("media","Commons raw=%d eligible=%d category=%s rejected=%s",len(pages),len(result),kind,rejected)
     return result
+
+def query_variants(query):
+    # Prevent injected search operators, and progressively shorten phrases.
+    words = re.findall(r"[\w-]+",query,flags=re.UNICODE)
+    words = [w for w in words if w.casefold() not in {"a","an","the","of","in","with","for","and","cinematic","footage","stock","video","image","audio"}]
+    if not words:return []
+    candidates=[" ".join(words[:8])," ".join(words[:3])," ".join(words[:2]),words[0]]
+    return list(dict.fromkeys(x[:160] for x in candidates if x))
 
 @vlog.track('media','Commons search')
 def search(query, kind):
     if kind not in KINDS or not query.strip():
         raise ValueError("Укажи запрос и категорию")
-    params = {"action":"query","generator":"search","gsrsearch":query[:160] + " filetype:" + KINDS[kind],
-              "gsrnamespace":6,"gsrlimit":24,"prop":"imageinfo","iiprop":"url|mime|size|extmetadata",
-              "iiextmetadatafilter":"LicenseShortName|LicenseUrl|Artist|Restrictions",
-              "format":"json","formatversion":2}
-    data = json.loads(fetch(API+"?"+urllib.parse.urlencode(params), "commons.wikimedia.org", 4*1024*1024))
-    if "error" in data:
-        raise RuntimeError("Wikimedia: ошибка поиска")
-    result = parse_results(data, kind)
-    vlog.event('media','Commons category=%s eligible=%d',kind,len(result))
-    return result
+    variants=query_variants(query)
+    if not variants:return []
+    for attempt,phrase in enumerate(variants,1):
+        vlog.event("media","Commons search attempt=%d/%d category=%s",attempt,len(variants),kind)
+        params={"action":"query","generator":"search","gsrsearch":phrase+" filetype:"+KINDS[kind],
+                "gsrnamespace":6,"gsrlimit":40,"prop":"imageinfo","iiprop":"url|mime|size|extmetadata",
+                "iiextmetadatafilter":"LicenseShortName|LicenseUrl|Artist|Restrictions",
+                "format":"json","formatversion":2}
+        data=json.loads(fetch(API+"?"+urllib.parse.urlencode(params),"commons.wikimedia.org",4*1024*1024))
+        if "error" in data:raise RuntimeError("Wikimedia: ошибка поиска")
+        result=parse_results(data,kind)
+        if result:return result
+    return []
 
 def queries(provider, model, key, brief):
     prompt = ("You are a stock-media researcher. Given the user brief, produce three short English search phrases "
-              "for Wikimedia Commons: video footage, still image, and music or sound. "
+              "for Wikimedia Commons: video footage, still image, and music or sound. Use only 1 to 3 concrete English words per phrase, describing subjects likely to exist in a stock library. Do not include game/server names unless essential. "
               "Do not invent URLs. Return only JSON with keys video, image, audio. User brief: " + brief[:4000])
     raw = ai_director.request(provider, model, key, prompt, max_tokens=500).strip()
     # Strip ordinary Markdown fences too.

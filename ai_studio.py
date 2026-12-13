@@ -11,7 +11,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
     if app.busy:
         return
     w = tk.Toplevel(app)
-    w.title("VORTEX / AI STUDIO 0.12")
+    w.title("VORTEX / AI STUDIO 0.12.1")
     w.geometry("1080x770")
     w.minsize(850, 620)
     w.configure(bg="#070a12")
@@ -145,7 +145,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
                     if mode=="search":display(data)
                     elif mode=="test":status.set("API подключён")
                     elif mode=="import":
-                        paths,audio,root=data;import_files(paths,audio);status.set("Импортировано. Источники: "+str(root))
+                        paths,audio,root=data;import_files(paths,audio);status.set(("Импортировано. Источники: "+str(root)) if paths or audio else "Не удалось загрузить файлы. См. media.log.")
                     elif mode=="plan":
                         paths,audio,root,plan=data;import_files(paths,audio)
                         w.destroy();app.status.config(text="AI Studio: источники в "+str(root));app.ai_review(plan);return
@@ -158,7 +158,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
         t,k=term.get().strip(),kind.get()
         if not t:status.set("Введи запрос");return
         task(lambda:("search",media_hunter.search(t,k)))
-    def search_ai(config, instruction):
+    def search_ai(config, instruction, allow_empty=False):
         report("ИИ составляет поисковые запросы…")
         qs=media_hunter.queries(*config,instruction)
         found=[];errors=[]
@@ -167,7 +167,9 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
             try:found.extend(media_hunter.search(t,k))
             except Exception as e:vlog.failure('media','Search category '+k,e);errors.append(k)
             found.extend(external_apis.auto_assets(k,t,dict(app.external_keys),app.allow_freesound))
-        if not found:raise RuntimeError("Нет подходящих материалов. Попробуй другое задание или ручной поиск. Ошибки: "+", ".join(errors))
+        if not found:
+            vlog.event("media","All enabled media searches returned no eligible assets; error categories=%s",",".join(errors),level=30)
+            if not allow_empty:raise RuntimeError("Нет доступных материалов. Попробуй короткие запросы на английском, подключи Pexels/Pixabay или импортируй свои видео. См. media.log.")
         return found
     def ai_search():
         try:c=credentials()
@@ -184,7 +186,9 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
         root=media_hunter.new_session();paths=[];audio=""
         for i,a in enumerate(items,1):
             report(f"Загрузка {i}/{len(items)}: {a.title}")
-            path=media_hunter.download(a,root)
+            try:path=media_hunter.download(a,root)
+            except Exception as e:
+                vlog.failure("media","Skipped failed asset download",e);continue
             if a.kind=="audio":audio=path
             else:paths.append(path)
         return paths,audio,root
@@ -203,18 +207,22 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
         if not c:return
         instruction=brief.get("1.0","end").strip()
         frames=vision.get()
-        local=[app.media[i] for i in app.media_list.curselection()][:3]
+        local=([app.media[i] for i in app.media_list.curselection()] or app.media[:])[:3]
         if not mb.askyesno("AI производство",
             "ИИ подберёт до 4 визуальных материалов и 1 аудио из Commons и подключённых разрешённых стоков, загрузит их (до 60 МБ каждый) и предложит монтаж. "
             "Проверь лицензии и сюжет до публикации. Облачный API получает задание, названия, длительность и выбранные кадры. Продолжить?",parent=w):return
         def job():
             vlog.event('media','Automatic production started; target=%.1fs vision=%s',target,frames)
             ai_director.check_connection(*c)
-            found=search_ai(c,instruction)
+            try:found=search_ai(c,instruction,allow_empty=bool(local))
+            except Exception as e:
+                if not local:raise
+                vlog.failure("media","External search; falling back to local media",e);found=[]
             items=[a for a in found if a.kind=="video"][:2]+[a for a in found if a.kind=="image"][:2]+[a for a in found if a.kind=="audio"][:1]
             paths,audio,root=collect(items)
             all_paths=list(dict.fromkeys(local+paths))[:8]
-            if not all_paths:raise RuntimeError("Нет видео или кадров для монтажа. Файлы сохранены: "+str(root))
+            if not all_paths:raise RuntimeError("Нет загруженных видео или кадров. Импортируй свои видео либо подключи стоки. См. media.log.")
+            if not paths:report("Интернет-медиа недоступны; монтаж из твоих файлов…")
             report("ИИ строит монтажный план…")
             plan=ai_director.plan(*c,instruction,all_paths,target,frames)
             return "plan",(paths,audio,root,plan)

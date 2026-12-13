@@ -6,6 +6,7 @@ from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib import request as ur, parse as up, error as ue
 import vortex_logs as vlog
+import credential_store
 
 ISSUER="https://auth.openai.com"
 AUTHORIZE=ISSUER+"/api/accounts/authorize"
@@ -59,7 +60,7 @@ def _load():
     b=_vault()
     if b:
         try:
-            raw=b.get_password(SERVICE,"profiles")
+            raw=credential_store.read(b,SERVICE)
             if raw:
                 obj=json.loads(raw);_profiles=obj["profiles"];_active=obj.get("active")
         except Exception:vlog.event("api","OS credential vault unavailable",level=30)
@@ -68,9 +69,9 @@ def _save():
     b=_vault()
     if b:
         try:
-            b.set_password(SERVICE,"profiles",json.dumps({"profiles":_profiles,"active":_active}))
+            credential_store.write(b,SERVICE,json.dumps({"profiles":_profiles,"active":_active},ensure_ascii=True))
             return True
-        except Exception:vlog.event("api","Credential vault write failed; session only",level=30)
+        except Exception as e:vlog.event("api","Credential vault write failed; session only; type=%s",type(e).__name__,level=30)
     return False
 
 def host_id():
