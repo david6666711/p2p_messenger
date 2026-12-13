@@ -35,3 +35,13 @@
 
 ## 0.5 Cyberpunk Pro
 New tabbed editing workspace, color presets, linear zoom keyframes, trusted Python clip plugins (two examples). Keyframe time is relative to the output clip; after trimming/splitting, review keyframes. This is a sequential video editor, not a fully layered Premiere/After Effects replacement. No Adobe binary plugin compatibility. OpenRouter / OpenAI / Ollama remain available. Full project playback uses FFplay after rendering a draft. Tested with Linux Tk and FFmpeg; Windows not tested. No dependency on paid APIs for local editing.
+
+## 0.7 — AI STUDIO / Media Hunter
+
+В верхней панели нажмите **◈ AI STUDIO**. В новом окне можно искать вручную по запросу и категории (video, image, audio) без API-ключа или включить ИИ. Для ИИ выберите провайдер и модель, вставьте ключ и проверьте API. По умолчанию OpenRouter с бесплатным маршрутизатором, но бесплатные модели ограничены лимитами. Ollama не требует ключа.
+
+- «ИИ: найти всё» преобразует задание в три поисковых запроса и показывает реальные результаты Wikimedia Commons.
+- «Открыть источник» открывает страницу лицензии/материала. Выберите до шести материалов (не более одного аудио), нажмите «Загрузить выбранное». Изображения преобразуются в четырёхсекундные клипы; видео добавляются в медиатеку; аудио предлагается установить на дорожку музыки.
+- «Автопроизводство» проверяет API, подбирает до двух видео, двух изображений и одного аудио, скачивает их и составляет редактируемый монтажный план. Можно заранее выделить до трёх собственных клипов в медиатеке. Подтвердите план и экспортируйте MP4. Vision-режим опционален и требует мультимодальной модели.
+- Загрузки сохраняются в домашней папке VortexStudio_media, в отдельных каталогах с CREDITS.txt и SOURCES.jsonl. До 60 МБ на файл. Поиск ограничен CC0, Public domain и CC BY, исключает неизвестные лицензии, NC/ND/SA и явные ограничения. Проверьте первоисточник, права третьих лиц и требования атрибуции; вставьте необходимые кредиты в описание итогового видео.
+- Источники: Wikimedia Commons (не требует ключа). Поиск не скачивает видео YouTube, Spotify или защищённые треки. Не генерирует настоящий игровой процесс, не распознаёт все события покадрово, не создаёт озвучку и не микширует отдельные SFX по таймкодам. Аудио используется как одна музыкальная дорожка; найденный материал может не идеально подходить запросу. Сетевая ошибка или отсутствие результатов требуют другого запроса.

@@ -2,6 +2,7 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import ai_director
 import clipboard_media
+import ai_studio
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -23,7 +24,7 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.6')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.7')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
@@ -98,6 +99,7 @@ class Studio(tk.Tk):
         nav=card(self);nav.pack(fill='x',padx=8,pady=4)
         for t in ['Монтаж','Цвет','Анимация','Аудио','AI / API','Плагины']:
             button(nav,t,lambda t=t:self.workspace(t)).pack(side='left',padx=3,pady=4)
+        button(nav,'◈ AI STUDIO',lambda:ai_studio.open_workspace(self),True).pack(side='left',padx=3,pady=4)
         self.stat_duration=label(nav,'0.0 с',ACC2,10,True);self.stat_duration.pack(side='right',padx=10)
         self.stat_timeline=label(nav,'0',ACC,10,True);self.stat_timeline.pack(side='right');label(nav,'Сцены',MUTED).pack(side='right',padx=5)
         self.stat_media=label(nav,'0',ACC2,10,True);self.stat_media.pack(side='right');label(nav,'Медиа',MUTED).pack(side='right',padx=5)

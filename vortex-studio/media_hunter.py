@@ -1,0 +1,148 @@
+"""Keyless media discovery; restricted downloads from Wikimedia Commons."""
+from dataclasses import dataclass, asdict
+from pathlib import Path
+import json, re, html, urllib.parse, urllib.request, uuid
+import ai_director
+from engine import probe, run, executable
+
+LIMIT = 60 * 1024 * 1024
+API = "https://commons.wikimedia.org/w/api.php"
+KINDS = {"video":"video", "image":"bitmap", "audio":"audio"}
+EXT = {"video/webm":".webm","video/mp4":".mp4","video/ogg":".ogv",
+       "image/jpeg":".jpg","image/png":".png","audio/mpeg":".mp3",
+       "audio/ogg":".ogg","audio/wav":".wav","audio/x-wav":".wav",
+       "audio/flac":".flac","audio/x-flac":".flac"}
+
+@dataclass(frozen=True)
+class Asset:
+    kind: str
+    title: str
+    url: str
+    source: str
+    author: str
+    license: str
+    license_url: str
+    mime: str
+    size: int
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+def allowed(url, host):
+    p = urllib.parse.urlsplit(url)
+    return p.scheme == "https" and p.netloc == host and not p.username and not p.password
+
+def fetch(url, host, cap):
+    if not allowed(url, host):
+        raise ValueError("Недопустимый адрес источника")
+    req = urllib.request.Request(url, headers={"User-Agent":"VortexStudio/0.7 (https://github.com/david6666711/p2p_messenger)"})
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as resp:
+        length = resp.headers.get("Content-Length")
+        if length and int(length) > cap:
+            raise ValueError("Файл превышает лимит")
+        data = resp.read(cap + 1)
+        if len(data) > cap:
+            raise ValueError("Файл превышает лимит")
+        return data
+
+def plain(value):
+    return html.unescape(re.sub(r"<[^>]*>", " ", str(value))).strip()[:500]
+
+def parse_results(data, kind):
+    result = []
+    for page in data.get("query", {}).get("pages", []):
+        try:
+            item = page["imageinfo"][0]
+            meta = item.get("extmetadata", {})
+            def get(k):
+                return plain(meta.get(k, {}).get("value", ""))
+            lic = get("LicenseShortName")
+            # Conservative allowlist: no NC, ND, SA or unknown licenses.
+            if not (lic in ("CC0", "Public domain") or re.fullmatch(r"CC BY (?:2\.0|2\.5|3\.0|4\.0)", lic)):
+                continue
+            if get("Restrictions"):
+                continue
+            mime = item["mime"]
+            if mime not in EXT or not mime.startswith(kind + "/"):
+                continue
+            size = int(item["size"])
+            url, source = item["url"], item["descriptionurl"]
+            author = get("Artist")
+            if not (0 < size <= LIMIT and allowed(url, "upload.wikimedia.org") and allowed(source, "commons.wikimedia.org")):
+                continue
+            license_url = get("LicenseUrl")
+            if lic.startswith("CC BY ") and (not author or not allowed(license_url, "creativecommons.org")):
+                continue
+            result.append(Asset(kind, plain(page["title"]), url, source, author or "Не указан", lic, license_url, mime, size))
+        except (KeyError, ValueError, TypeError, IndexError):
+            continue
+    return result
+
+def search(query, kind):
+    if kind not in KINDS or not query.strip():
+        raise ValueError("Укажи запрос и категорию")
+    params = {"action":"query","generator":"search","gsrsearch":query[:160] + " filetype:" + KINDS[kind],
+              "gsrnamespace":6,"gsrlimit":24,"prop":"imageinfo","iiprop":"url|mime|size|extmetadata",
+              "iiextmetadatafilter":"LicenseShortName|LicenseUrl|Artist|Restrictions",
+              "format":"json","formatversion":2}
+    data = json.loads(fetch(API+"?"+urllib.parse.urlencode(params), "commons.wikimedia.org", 4*1024*1024))
+    if "error" in data:
+        raise RuntimeError("Wikimedia: ошибка поиска")
+    return parse_results(data, kind)
+
+def queries(provider, model, key, brief):
+    prompt = ("You are a stock-media researcher. Given the user brief, produce three short English search phrases "
+              "for Wikimedia Commons: video footage, still image, and music or sound. "
+              "Do not invent URLs. Return only JSON with keys video, image, audio. User brief: " + brief[:4000])
+    raw = ai_director.request(provider, model, key, prompt, max_tokens=500).strip()
+    raw = re.sub(r"^\\x60\\x60\\x60(?:json)?\s*|\s*\\x60\\x60\\x60$", "", raw, flags=re.I)
+    # Strip ordinary Markdown fences too.
+    if raw.startswith(chr(96)*3):
+        raw = raw.split("\n",1)[-1].rsplit(chr(96)*3,1)[0].strip()
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("ИИ не вернул поисковые запросы")
+    result = {}
+    for kind in KINDS:
+        value = data.get(kind)
+        if not isinstance(value, str) or not value.strip() or len(value)>160 or "://" in value:
+            raise ValueError("ИИ вернул некорректный запрос")
+        result[kind] = value.strip()
+    return result
+
+def new_session():
+    root = Path.home() / "VortexStudio_media" / uuid.uuid4().hex[:12]
+    root.mkdir(parents=True, exist_ok=False)
+    return root
+
+def download(asset, root):
+    root = Path(root)
+    dest = root / (uuid.uuid4().hex[:10] + EXT[asset.mime])
+    try:
+        dest.write_bytes(fetch(asset.url, "upload.wikimedia.org", min(LIMIT, asset.size + 1024*1024)))
+        if asset.kind == "image":
+            # Make a normal editable four-second clip from the still frame.
+            output = dest.with_suffix(".mp4")
+            run([executable("ffmpeg"),"-v","error","-loop","1","-i",str(dest),"-t","4","-r","30",
+                 "-vf","scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                 "-an","-c:v","libx264","-pix_fmt","yuv420p","-threads","2",str(output)])
+        else:
+            output = dest
+        info = probe(str(output))
+        if not info.get("video" if asset.kind != "audio" else "audio") or info["duration"] < .1:
+            raise ValueError("Загруженный файл не является подходящим медиа")
+        record = asdict(asset)
+        record["local_file"] = output.name
+        record["note"] = "Изображение преобразовано в 4-секундный клип" if asset.kind == "image" else "При монтаже возможны изменения"
+        # Each successful import is documented separately; no key is stored.
+        with (root/"SOURCES.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False)+"\n")
+        with (root/"CREDITS.txt").open("a", encoding="utf-8") as f:
+            f.write(f"{output.name}: {asset.title} — {asset.author}\n{asset.source}\n{asset.license} {asset.license_url}\n{record['note']}\n\n")
+        return str(output)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        if asset.kind == "image":
+            dest.with_suffix(".mp4").unlink(missing_ok=True)
+        raise

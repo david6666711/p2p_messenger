@@ -15,3 +15,5 @@ __pycache__/
 *.m4a
 bin/
 exports/
+
+VortexStudio_media/
