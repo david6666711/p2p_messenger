@@ -4,6 +4,7 @@ from tkinter import ttk, messagebox as mb
 from pathlib import Path
 import ai_director, media_hunter
 import external_apis
+import discovery
 import vortex_logs as vlog
 
 def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=False):
@@ -161,12 +162,7 @@ def open_workspace(app, initial_brief=None, initial_vision=False, auto_start=Fal
     def search_ai(config, instruction, allow_empty=False):
         report("ИИ составляет поисковые запросы…")
         qs=media_hunter.queries(*config,instruction)
-        found=[];errors=[]
-        for k,t in qs.items():
-            report(f"Поиск {k}: {t}")
-            try:found.extend(media_hunter.search(t,k))
-            except Exception as e:vlog.failure('media','Search category '+k,e);errors.append(k)
-            found.extend(external_apis.auto_assets(k,t,dict(app.external_keys),app.allow_freesound))
+        found,errors=discovery.automatic(qs,dict(app.external_keys),app.allow_freesound,report)
         if not found:
             vlog.event("media","All enabled media searches returned no eligible assets; error categories=%s",",".join(errors),level=30)
             if not allow_empty:raise RuntimeError("Нет доступных материалов. Попробуй короткие запросы на английском, подключи Pexels/Pixabay или импортируй свои видео. См. media.log.")

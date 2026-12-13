@@ -152,7 +152,7 @@ def download(asset, root):
     try:
         from external_apis import DOWNLOAD_HOSTS
         host=urllib.parse.urlsplit(asset.url).hostname or ""
-        if host not in DOWNLOAD_HOSTS | {"upload.wikimedia.org"}:raise ValueError("Недопустимый CDN")
+        if host not in DOWNLOAD_HOSTS | {"upload.wikimedia.org","www.artic.edu","lakeimagesweb.artic.edu"}:raise ValueError("Недопустимый CDN")
         dest.write_bytes(fetch(asset.url, host, min(LIMIT, asset.size + 1024*1024)))
         if asset.kind == "image":
             # Make a normal editable four-second clip from the still frame.

@@ -1,0 +1,4 @@
+httpx>=0.27,<1
+tenacity>=8.2,<10
+cachetools>=5.3,<8
+rapidfuzz>=3.9,<4
