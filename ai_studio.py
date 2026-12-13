@@ -51,15 +51,15 @@ def open_workspace(app):
     def switch(_=None):
         nonlocal prev
         app.ai_models[prev] = model.get().strip() or ai_director.DEFAULT_MODELS[prev]
-        if prev != "Ollama":
+        if prev not in ("Ollama","ChatGPT"):
             app.ai_keys[prev] = key.get().strip()
         prev = provider.get()
         model.set(app.ai_models[prev])
-        key.set(app.ai_keys[prev] if prev != "Ollama" else "")
-        key_entry.config(state="disabled" if prev=="Ollama" else "normal")
-        paste_button.config(state="disabled" if prev=="Ollama" else "normal")
+        key.set(app.ai_keys[prev] if prev not in ("Ollama","ChatGPT") else "")
+        key_entry.config(state="disabled" if prev in ("Ollama","ChatGPT") else "normal")
+        paste_button.config(state="disabled" if prev in ("Ollama","ChatGPT") else "normal")
     combo.bind("<<ComboboxSelected>>", switch)
-    if prev=="Ollama":
+    if prev in ("Ollama","ChatGPT"):
         key_entry.config(state="disabled"); paste_button.config(state="disabled")
     opts = ttk.Frame(panel)
     opts.pack(fill="x")
@@ -91,9 +91,10 @@ def open_workspace(app):
     pending = False
     def credentials():
         p,m,k = provider.get(), model.get().strip(), key.get().strip()
-        if p=="Ollama": k=""
-        if not m or (p!="Ollama" and (not k or any(c.isspace() for c in k))):
+        if p in ("Ollama","ChatGPT"): k=""
+        if not m or (p not in ("Ollama","ChatGPT") and (not k or any(c.isspace() for c in k))):
             raise ValueError("Укажи модель и API-ключ")
+        if p=="ChatGPT" and not mb.askyesno("ChatGPT","Использовать лимиты плана ChatGPT? Сначала подключи аккаунт в меню ChatGPT.",parent=w):return None
         if p=="OpenAI" or (p=="OpenRouter" and m!="openrouter/free" and not m.endswith(":free")):
             if not mb.askyesno("API", "Выбранная модель может быть платной. Продолжить?", parent=w):
                 return None

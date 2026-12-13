@@ -1,4 +1,4 @@
-# VORTEX STUDIO 0.10.1 — Universal API Engine
+# VORTEX STUDIO 0.11 — Universal API Engine
 
 Самостоятельная видеостудия: Python, Tkinter, FFmpeg, Cyberpunk UI, монтаж, анимация масштаба, плагины, AI Director, Media Hunter и логи. В этой ветке нет файлов мессенджера.
 
@@ -26,3 +26,6 @@ AI STUDIO автоматически ищет по Commons и подключён
 [Руководство](docs/GUIDE.md) · [Плагины](plugins/README.txt) · [История](CHANGELOG.md).
 Логи: кнопка «Логи», папка logs. Тесты: python -m unittest discover -s tests.
 Проект — прототип, не полный аналог Adobe Premiere/After Effects. OpenCV tracking, Whisper, Blender, ElevenLabs и многослойный композитинг пока не интегрированы. Живые запросы внешних сервисов и Windows требуют проверки.
+
+## ChatGPT Connect / MCP (0.11 preview)
+Запустите CONNECT_SETUP.bat для дополнительных зависимостей. Вход через официальный Sign in with ChatGPT, выбор моделей, использование плана при наличии разрешения. Отдельный приватный MCP-мост с локальными подтверждениями; настройка Secure MCP Tunnel требует своего workspace и ограниченного ключа туннеля. [Пошаговое руководство](docs/CHATGPT_MCP.md).

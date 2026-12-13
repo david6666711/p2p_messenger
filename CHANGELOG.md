@@ -1,3 +1,10 @@
+## 0.11 — ChatGPT Connect & Private MCP
+
+- Official browser OAuth with PKCE, ID-token verification, model discovery and streamed Responses.
+- Optional OS credential storage and refresh.
+- Private stdio MCP bridge with local consent and scoped tools.
+- CONNECT_SETUP.bat and configuration guide.
+
 ## 0.10.1 — Fish Audio Free
 
 - S3 Pro Free по умолчанию, выбор платных моделей только вручную.

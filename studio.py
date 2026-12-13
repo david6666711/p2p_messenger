@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, copy, queue, threading, tempfile, subprocess, traceback, os
 import vortex_logs as vlog
 if __name__ == '__main__':
-    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.10.1 startup')
+    vlog.setup(); vlog.install_hooks(); vlog.event('app','VORTEX Studio 0.11 startup')
 import ai_director
 import clipboard_media
 import ai_studio
@@ -10,6 +10,8 @@ import external_apis
 import connection_center
 import startup
 import ui_icons
+import chatgpt_center
+import mcp_bridge
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
@@ -31,11 +33,11 @@ BORDER='#29324d'
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('VORTEX STUDIO / Cyberpunk Pro 0.10.1')
+        self.title('VORTEX STUDIO / Cyberpunk Pro 0.11')
         self.geometry('1460x910')
         self.minsize(1120, 760)
         self.configure(bg=BG)
-        self.ai_keys={'OpenAI':os.environ.get('OPENAI_API_KEY',''), 'OpenRouter':os.environ.get('OPENROUTER_API_KEY',''), 'Ollama':''}
+        self.ai_keys={'OpenAI':os.environ.get('OPENAI_API_KEY',''), 'OpenRouter':os.environ.get('OPENROUTER_API_KEY',''), 'Ollama':'','ChatGPT':''}
         self.ai_provider='OpenRouter'
         self.external_keys=external_apis.initial();self.allow_freesound=False;self.last_narration=''
         self.ai_models=dict(ai_director.DEFAULT_MODELS)
@@ -44,6 +46,7 @@ class Studio(tk.Tk):
         self.protocol('WM_DELETE_WINDOW',self.close_studio)
         self.configure_styles()
         self.icons={}
+        self.mcp_bridge=mcp_bridge.Bridge(self)
         self.build()
         self.after(50,self.poll)
         self.bind('<Control-s>',lambda _:self.save())
@@ -54,6 +57,7 @@ class Studio(tk.Tk):
         self.refresh()
 
     def close_studio(self):
+        self.mcp_bridge.stop()
         vlog.event('app','Application closed; busy=%s',self.busy)
         self.destroy()
     def report_callback_exception(self,typ,exc,tb):
@@ -131,7 +135,7 @@ class Studio(tk.Tk):
         self.fmt=tk.StringVar(value=self.p.format); f=ttk.Combobox(bar,textvariable=self.fmt,values=list(FORMATS),state='readonly',width=16);f.pack(side='right');f.bind('<<ComboboxSelected>>',self.change_format)
         # Workspace controls and independently switchable panels.
         nav=card(self);nav.pack(fill='x',padx=8,pady=4)
-        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('Логи','logs',self.open_logs,False)]
+        tools=[('Монтаж','film',lambda:self.workspace('Монтаж'),False),('Цвет','color',lambda:self.workspace('Цвет'),False),('Анимация','key',lambda:self.workspace('Анимация'),False),('Аудио','audio',lambda:self.workspace('Аудио'),False),('Плагины','puzzle',lambda:self.workspace('Плагины'),False),('AI / API','ai',self.ai_dialog,False),('AI STUDIO','ai',lambda:ai_studio.open_workspace(self),True),('API +','plug',lambda:connection_center.open_center(self),True),('ChatGPT','ai',lambda:chatgpt_center.open_center(self),True),('Логи','logs',self.open_logs,False)]
         for i,(t,ic,cmd,accent) in enumerate(tools):
             nav.columnconfigure(i,weight=1,uniform='workspace')
             button(nav,t,cmd,accent,ic,True).grid(row=0,column=i,sticky='nsew',padx=3,pady=4)
@@ -410,12 +414,12 @@ class Studio(tk.Tk):
         provider=tk.StringVar(value=self.ai_provider); model=tk.StringVar(value=self.ai_models[self.ai_provider]); key=tk.StringVar(value=self.ai_keys[self.ai_provider]); frames=tk.BooleanVar(value=False); show=tk.BooleanVar(value=False)
         verified=None; pending=False; last_provider=self.ai_provider
         status=tk.StringVar(value='● Не проверено')
-        ttk.Label(f,text='Провайдер').pack(anchor='w'); combo=ttk.Combobox(f,textvariable=provider,values=['OpenRouter','OpenAI','Ollama'],state='readonly'); combo.pack(fill='x')
+        ttk.Label(f,text='Провайдер').pack(anchor='w'); combo=ttk.Combobox(f,textvariable=provider,values=list(ai_director.DEFAULT_MODELS),state='readonly'); combo.pack(fill='x')
         ttk.Label(f,text='Модель').pack(anchor='w',pady=(7,0)); model_entry=ttk.Entry(f,textvariable=model);model_entry.pack(fill='x')
         ttk.Label(f,text='API-ключ (только в оперативной памяти)').pack(anchor='w',pady=(7,0))
         kr=ttk.Frame(f);kr.pack(fill='x');entry=ttk.Entry(kr,textvariable=key,show='•');entry.pack(side='left',fill='x',expand=True)
         def paste_key():
-            if provider.get()=='Ollama' or pending:return
+            if provider.get() in ('Ollama','ChatGPT') or pending:return
             try: value=w.clipboard_get().strip()
             except tk.TclError: status.set('● В буфере нет текста');return
             if not value or any(ch.isspace() for ch in value) or len(value)>2048:
@@ -424,8 +428,8 @@ class Studio(tk.Tk):
         paste=ttk.Button(kr,text='Вставить ключ',command=paste_key);paste.pack(side='left',padx=5)
         ttk.Checkbutton(f,text='Показать ключ',variable=show,command=lambda:entry.configure(show='' if show.get() else '•')).pack(anchor='w',pady=3)
         def sync_state():
-            entry.configure(state='disabled' if pending or provider.get()=='Ollama' else 'normal')
-            paste.configure(state='disabled' if pending or provider.get()=='Ollama' else 'normal')
+            entry.configure(state='disabled' if pending or provider.get() in ('Ollama','ChatGPT') else 'normal')
+            paste.configure(state='disabled' if pending or provider.get() in ('Ollama','ChatGPT') else 'normal')
             combo.configure(state='disabled' if pending else 'readonly');model_entry.configure(state='disabled' if pending else 'normal')
             for btn in (test_button,start_button):btn.configure(state='disabled' if pending else 'normal')
         def changed(*_):
@@ -433,7 +437,7 @@ class Studio(tk.Tk):
             verified=None;status.set('● Не проверено — настройки изменились')
         def switch(_=None):
             nonlocal last_provider
-            self.ai_keys[last_provider]=key.get().strip() if last_provider!='Ollama' else ''
+            self.ai_keys[last_provider]=key.get().strip() if last_provider not in ('Ollama','ChatGPT') else ''
             self.ai_models[last_provider]=model.get().strip() or ai_director.DEFAULT_MODELS[last_provider]
             last_provider=provider.get();model.set(self.ai_models[last_provider]);key.set(self.ai_keys[last_provider]);sync_state();changed()
         combo.bind('<<ComboboxSelected>>',switch)
@@ -446,14 +450,15 @@ class Studio(tk.Tk):
         def start(test=False):
             nonlocal pending
             if pending or self.busy:return
-            prov=provider.get();mod=model.get().strip();secret=key.get().strip() if prov!='Ollama' else '';instruction=prompt.get('1.0','end').strip();pics=frames.get();config=(prov,mod,secret)
-            if not mod or (prov!='Ollama' and (not secret or any(ch.isspace() for ch in secret))):status.set('● Укажи модель и корректный API-ключ');return
+            prov=provider.get();mod=model.get().strip();secret=key.get().strip() if prov not in ('Ollama','ChatGPT') else '';instruction=prompt.get('1.0','end').strip();pics=frames.get();config=(prov,mod,secret)
+            if not mod or (prov not in ('Ollama','ChatGPT') and (not secret or any(ch.isspace() for ch in secret))):status.set('● Укажи модель и корректный API-ключ');return
             if not test:
                 paths=[self.media[i] for i in self.media_list.curselection()] or self.media[:]
                 try:
                     target=float(self.target.get())
                     if not (3<=target<=300 and 1<=len(paths)<=8 and instruction):raise ValueError()
                 except ValueError:status.set('● Импортируй 1–8 видео, введи задание и длительность 3–300 сек.');return
+            if prov=='ChatGPT' and not mb.askyesno('ChatGPT','Использовать лимиты плана ChatGPT? Сначала подключи аккаунт в меню ChatGPT.',parent=w):return
             if prov=='OpenAI' or (prov=='OpenRouter' and mod!='openrouter/free' and not mod.endswith(':free')):
                 if not mb.askyesno('Платный API','Запросы к этой модели могут стоить денег. Продолжить?',parent=w):return
             self.ai_provider=prov;self.ai_models[prov]=mod;self.ai_keys[prov]=secret
@@ -574,6 +579,7 @@ if __name__=='__main__':
             if mode=='open':app.after(100,lambda:app.open(path))
             elif mode=='ai':app.after(100,lambda:ai_studio.open_workspace(app))
             elif mode=='connections':app.after(100,lambda:connection_center.open_center(app))
+            elif mode=='chatgpt':app.after(100,lambda:chatgpt_center.open_center(app))
             elif mode=='plugins':app.after(100,lambda:app.workspace('Плагины'))
             app.mainloop()
     finally:

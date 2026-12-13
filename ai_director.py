@@ -8,9 +8,12 @@ from engine import Clip, probe, run, executable
 OPENAI_MODEL = 'gpt-5.4-mini'
 LOCAL_MODEL = 'qwen2.5:7b'
 OPENROUTER_MODEL = 'openrouter/free'
-DEFAULT_MODELS = {'OpenAI': OPENAI_MODEL, 'Ollama': LOCAL_MODEL, 'OpenRouter': OPENROUTER_MODEL}
+DEFAULT_MODELS = {'OpenAI': OPENAI_MODEL, 'Ollama': LOCAL_MODEL, 'OpenRouter': OPENROUTER_MODEL, 'ChatGPT': 'auto'}
 
 def request(provider, model, key, prompt, frames=(), max_tokens=5000):
+    if provider=='ChatGPT':
+        import chatgpt_login
+        return chatgpt_login.inference(model,prompt,frames)
     vlog.remember_secret(key)
     started=time.monotonic()
     vlog.event('api','Request provider=%s model=%s frames=%d max_tokens=%d',provider,model,len(frames),max_tokens)
