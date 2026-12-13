@@ -71,5 +71,5 @@ def public_json(endpoint,params=None):
     if not isinstance(obj,dict):raise ValueError("Invalid metadata response")
     with _lock:
         if len(_cache)>=128:_cache.pop(next(iter(_cache)),None)
-        _cache[url]=(time.monotonic()+600,raw)
+        if len(raw)<=512*1024:_cache[url]=(time.monotonic()+600,raw)
     return obj

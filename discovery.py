@@ -40,6 +40,29 @@ def parse_openverse(data,kind):
         except (KeyError,ValueError,TypeError,AttributeError):continue
     return out
 
+def openverse_commons_titles(data):
+    out=[]
+    for r in data.get("results",[]):
+        url=r.get("foreign_landing_url") or ""
+        if not isinstance(url,str) or not media.allowed(url,"commons.wikimedia.org"):continue
+        p=up.urlsplit(url)
+        if not p.path.startswith("/wiki/"):continue
+        title=up.unquote(p.path[6:]).replace("_"," ")
+        if title.startswith("File:") and "|" not in title:out.append(title)
+    return list(dict.fromkeys(out))[:8]
+
+def commons_fallback(query,kind):
+    try:
+        assets=media.search(query,kind)
+        if assets:return assets
+    except Exception as e:
+        vlog.failure("media","Commons primary search",e)
+        if kind=="video":raise
+    if kind not in ("image","audio"):return []
+    data=net.public_json("https://api.openverse.org/v1/"+("images/" if kind=="image" else "audio/"),
+                         {"q":terms(query),"page_size":12,"license":"cc0,pdm,by","mature":"false","source":"wikimedia"})
+    return media.lookup_commons(openverse_commons_titles(data),kind)
+
 def parse_nasa(data,kind):
     out=[]
     for item in data.get("collection",{}).get("items",[]):
@@ -129,7 +152,7 @@ def automatic(queries,configs,allow_freesound=False,report=lambda *_:None):
     """Only importable assets; no generic search links or unrelated museum filler."""
     jobs=[]
     for kind,query in queries.items():
-        def commons(kind=kind,query=query):return media.search(query,kind)
+        def commons(kind=kind,query=query):return commons_fallback(query,kind)
         jobs.append(("Commons/"+kind,commons))
         for p in ("Pexels","Pixabay","Freesound"):
             if kind not in ext.KINDS[p] or not configs.get(p,("",""))[0] or (p=="Freesound" and not allow_freesound):continue

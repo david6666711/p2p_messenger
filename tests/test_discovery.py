@@ -21,6 +21,12 @@ class DiscoveryTests(unittest.TestCase):
         hits,errors=d._parallel([("bad",fail),("good",lambda:[1])])
         self.assertEqual(hits,[1]);self.assertEqual(len(errors),1)
     def test_automatic_no_reference_download(self):
-        with patch.object(d.media,"search",return_value=[]),patch.object(d,"search",side_effect=AssertionError("reference catalog must not enter automatic import")):
+        with patch.object(d,"commons_fallback",return_value=[]),patch.object(d,"search",side_effect=AssertionError("reference catalog must not enter automatic import")):
             hits,errors=d.automatic({"image":"forest"},{})
             self.assertEqual(hits,[]);self.assertEqual(errors,[])
+
+    def test_commons_fallback(self):
+        data={"results":[{"foreign_landing_url":"https://commons.wikimedia.org/wiki/File:Forest_photo.jpg"},{"foreign_landing_url":"https://untrusted.example/wiki/File:Bad.jpg"}]}
+        with patch.object(d.media,"search",return_value=[]),patch.object(d.net,"public_json",return_value=data),patch.object(d.media,"lookup_commons",return_value=["verified"]) as verify:
+            self.assertEqual(d.commons_fallback("forest","image"),["verified"])
+            verify.assert_called_once_with(["File:Forest photo.jpg"],"image")

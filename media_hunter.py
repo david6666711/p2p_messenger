@@ -119,6 +119,16 @@ def search(query, kind):
         if result:return result
     return []
 
+def lookup_commons(titles,kind):
+    """Revalidate exact Wikimedia file records obtained from other indexes."""
+    safe=list(dict.fromkeys(t for t in titles if isinstance(t,str) and t.startswith("File:") and 5<len(t)<=250 and "|" not in t and not any(ord(c)<32 for c in t)))[:8]
+    if not safe or kind not in KINDS:return []
+    params={"action":"query","titles":"|".join(safe),"prop":"imageinfo","iiprop":"url|mime|size|extmetadata",
+            "iiextmetadatafilter":"LicenseShortName|LicenseUrl|Artist|Restrictions","format":"json","formatversion":2}
+    data=json.loads(fetch(API+"?"+urllib.parse.urlencode(params),"commons.wikimedia.org",4*1024*1024))
+    if "error" in data:raise RuntimeError("Wikimedia: ошибка проверки файла")
+    return parse_results(data,kind)
+
 def queries(provider, model, key, brief):
     prompt = ("You are a stock-media researcher. Given the user brief, produce three short English search phrases "
               "for Wikimedia Commons: video footage, still image, and music or sound. Use only 1 to 3 concrete English words per phrase, describing subjects likely to exist in a stock library. Do not include game/server names unless essential. "
