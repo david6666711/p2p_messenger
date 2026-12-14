@@ -1,0 +1,26 @@
+name: VORTEX Ultra local tests
+on:
+  push:
+    branches: [vortex-ultra]
+  pull_request:
+    branches: [vortex-prototype]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Ultra regression tests
+        run: python -m unittest discover -s ultra_tests -v
+      - name: Legacy relay test
+        run: python -m vortex.server --self-test
