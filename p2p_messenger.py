@@ -11,7 +11,7 @@ import importlib.util
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 
@@ -30,6 +30,7 @@ class PluginManager:
     def load_plugins(self):
         """Сканирует папку и загружает все скрипты мододелов"""
         print("[🔧 PluginManager] Сканирование папки плагинов...")
+        self.plugins.clear()
         for file in self.plugins_dir.glob("*.py"):
             if file.name.startswith("__"):
                 continue
@@ -92,6 +93,44 @@ class TorrentDHTDiscovery:
             except:
                 pass
 
+MAX_FRAME = 65536
+
+
+def read_exact(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise EOFError
+        data.extend(chunk)
+    return bytes(data)
+
+
+def receive_packet(sock):
+    size, = struct.unpack("!I", read_exact(sock, 4))
+    if not 0 < size <= MAX_FRAME:
+        raise ValueError("Invalid frame size")
+    packet = json.loads(read_exact(sock, size).decode("utf-8"))
+    if not isinstance(packet, dict):
+        raise ValueError("Expected object")
+    return packet
+
+
+def send_packet(sock, packet):
+    data = json.dumps(packet, ensure_ascii=False).encode("utf-8")
+    if len(data) > MAX_FRAME:
+        raise ValueError("Message too long")
+    sock.sendall(struct.pack("!I", len(data)) + data)
+
+
+def close_socket(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    sock.close()
+
+
 class P2PNode:
     def __init__(self, name, port):
         self.node_id = str(uuid.uuid4())[:8]
@@ -105,13 +144,19 @@ class P2PNode:
         self.tcp_socket = None
         self.gui_callback = None
 
+        self.lock = threading.Lock()
+
     def start(self):
-        self.running = True
-        self.dht.start()
         self.tcp_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.tcp_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.tcp_socket.bind(('0.0.0.0', self.port))
-        self.tcp_socket.listen(10)
+        try:
+            self.tcp_socket.bind(('0.0.0.0', self.port))
+            self.port = self.tcp_socket.getsockname()[1]
+            self.tcp_socket.listen(10)
+            self.tcp_socket.settimeout(0.5)
+        except Exception:
+            self.tcp_socket.close()
+            raise
+        self.running = True
         threading.Thread(target=self._listen_tcp, daemon=True).start()
         threading.Thread(target=self._process_queue, daemon=True).start()
 
@@ -119,63 +164,93 @@ class P2PNode:
         while self.running:
             try:
                 sock, addr = self.tcp_socket.accept()
-                threading.Thread(target=self._handle_tcp, args=(sock, addr), daemon=True).start()
-            except:
-                break
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._handle_tcp, args=(sock, addr), daemon=True).start()
 
-    def _handle_tcp(self, sock, addr):
-        p_id = None
+    def handshake(self, sock, addr, outgoing):
+        sock.settimeout(5)
+        hello = dict(type="peer_discovery", from_id=self.node_id,
+                     from_name=self.node_name, port=self.port)
+        if outgoing:
+            send_packet(sock, hello)
+        pkt = receive_packet(sock)
+        pid, name = pkt.get("from_id"), pkt.get("from_name")
+        if (pkt.get("type") != "peer_discovery" or not isinstance(pid, str)
+                or not pid or pid == self.node_id or len(pid) > 64
+                or not isinstance(name, str) or not 1 <= len(name) <= 64):
+            raise ValueError("Invalid peer")
+        with self.lock:
+            if not self.running or pid in self.connected_peers:
+                raise ValueError("Duplicate or closed peer")
+            if not outgoing:
+                send_packet(sock, hello)
+            sock.settimeout(None)
+            self.connected_peers[pid] = sock
+            self.peers[pid] = dict(name=name, port=pkt.get('port'), ip=addr[0], id=pid)
+        return pid
+
+    def _handle_tcp(self, sock, addr, pid=None):
         try:
+            if pid is None:
+                pid = self.handshake(sock, addr, False)
             while self.running:
-                sz = sock.recv(4)
-                if not sz:
+                pkt = receive_packet(sock)
+                if pkt.get('type') != 'text' or pkt.get('from_id') != pid:
                     break
-                d_sz = struct.unpack('!I', sz)[0]
-                data = b''
-                while len(data) < d_sz:
-                    c = sock.recv(min(4096, d_sz - len(data)))
-                    if not c:
+                if not isinstance(pkt.get('content'), str):
+                    break
+                with self.lock:
+                    if self.connected_peers.get(pid) is not sock:
                         break
-                    data += c
-                if not data:
-                    break
-                pkt = json.loads(data.decode('utf-8'))
-                p_id = pkt.get('from_id')
-                if p_id and p_id not in self.connected_peers:
-                    self.connected_peers[p_id] = sock
-                if pkt.get('type') == 'peer_discovery':
-                    self.peers[p_id] = {'name': pkt.get('from_name'), 'port': pkt.get('port'), 'ip': addr[0], 'id': p_id}
+                    pkt['from_name'] = self.peers[pid]['name']
                 if self.gui_callback:
                     self.gui_callback(pkt)
-        except:
+        except (OSError, EOFError, ValueError, RecursionError):
             pass
+        finally:
+            with self.lock:
+                if self.connected_peers.get(pid) is sock:
+                    self.connected_peers.pop(pid)
+                    self.peers.pop(pid)
+            close_socket(sock)
 
     def _process_queue(self):
         while self.running:
             try:
-                pid, pkt, _ = self.message_queue.get(timeout=1)
-                info = self.peers.get(pid)
-                if not info:
+                pid, pkt, _ = self.message_queue.get(timeout=0.5)
+            except Empty:
+                continue
+            with self.lock:
+                sock = self.connected_peers.get(pid)
+            if sock is not None:
+                try:
+                    send_packet(sock, pkt)
                     continue
-                data = json.dumps(pkt).encode('utf-8')
-                if pid in self.connected_peers:
-                    sock = self.connected_peers[pid]
-                else:
-                    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    sock.connect((info['ip'], info['port']))
-                    self.connected_peers[pid] = sock
-                sock.sendall(struct.pack('!I', len(data)) + data)
-            except:
-                pass
+                except (OSError, ValueError):
+                    close_socket(sock)
+            if self.gui_callback:
+                self.gui_callback(dict(type='error', content='Сообщение не отправлено. Проверьте соединение.'))
 
     def stop(self):
-        self.running = False
+        with self.lock:
+            self.running = False
+            sockets = list(self.connected_peers.values())
+            self.connected_peers.clear()
+            self.peers.clear()
         if self.tcp_socket:
             self.tcp_socket.close()
+        if self.dht.sock:
+            self.dht.sock.close()
+        for sock in sockets:
+            close_socket(sock)
 
     def get_connected_peers(self):
-        """Возвращает словарь известных пиров"""
-        return self.peers
+        with self.lock:
+            return self.peers.copy()
+
 
 class P2PMessenger:
     def __init__(self, username, port):
@@ -183,22 +258,16 @@ class P2PMessenger:
         self.node.start()
 
     def connect_to_peer(self, host, port):
+        sock = None
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.connect((host, port))
-            handshake = {
-                'type': 'peer_discovery',
-                'from_id': self.node.node_id,
-                'from_name': self.node.node_name,
-                'port': self.node.port
-            }
-            data = json.dumps(handshake).encode('utf-8')
-            s.sendall(struct.pack('!I', len(data)) + data)
-            fake_id = f"init_{port}"
-            self.node.connected_peers[fake_id] = s
-            self.node.peers[fake_id] = {'name': 'Поиск...', 'port': port, 'ip': host, 'id': fake_id}
+            sock = socket.create_connection((host, port), timeout=5)
+            addr = sock.getpeername()
+            pid = self.node.handshake(sock, addr, True)
+            threading.Thread(target=self.node._handle_tcp, args=(sock, addr, pid), daemon=True).start()
             return True
-        except:
+        except (OSError, EOFError, ValueError, RecursionError, OverflowError):
+            if sock is not None:
+                close_socket(sock)
             return False
 
     def send_message(self, peer_id, text):
@@ -215,7 +284,7 @@ class P2PMessenger:
             'node_id': self.node.node_id,
             'node_name': self.node.node_name,
             'port': self.node.port,
-            'connected_peers': len(self.node.connected_peers)
+            'connected_peers': len(self.node.get_connected_peers())
         }
 
 # ==========================================
@@ -237,8 +306,9 @@ class BeautifulP2PApp(ctk.CTk):
 
         self._build_ui()
 
-        # Автоматическая загрузка модов при старте
-        self.plugin_manager.load_plugins()
+        self.events = Queue()
+        self.visible_peers = {}
+        self.protocol("WM_DELETE_WINDOW", self.close_app)
 
     def _build_ui(self):
         # Настройка сетки вкладок (Верхнее меню табов)
@@ -284,23 +354,23 @@ class BeautifulP2PApp(ctk.CTk):
         )
         self.b_start.pack(fill="x", padx=10, pady=10)
 
-        # Торрент DHT блок
+        # Прямое соединение с известным собеседником
         f2 = ctk.CTkFrame(left, fg_color="#2b2d31")
         f2.pack(fill="x", padx=10, pady=5)
-        self.room_in = ctk.CTkEntry(f2, placeholder_text="Имя секретной комнаты")
+        self.room_in = ctk.CTkEntry(f2, placeholder_text="Адрес и порт собеседника")
         self.room_in.pack(fill="x", padx=10, pady=5)
-        self.room_in.insert(0, "secret_crypto_room")
+        self.room_in.insert(0, "127.0.0.1:6882")
 
         self.b_dht = ctk.CTkButton(
-            f2, text="Поиск пиров в DHT торрент",
+            f2, text="Подключиться по адресу",
             fg_color="#248046",
             state="disabled",
-            command=self.search_dht
+            command=self.connect_direct
         )
         self.b_dht.pack(fill="x", padx=10, pady=5)
 
         # Список пиров
-        self.scr = ctk.CTkScrollableFrame(left, label_text="Обнаруженные узлы в комнате")
+        self.scr = ctk.CTkScrollableFrame(left, label_text="Подключённые собеседники")
         self.scr.pack(fill="both", expand=True, padx=10, pady=5)
 
         # Правая панель чата
@@ -318,7 +388,7 @@ class BeautifulP2PApp(ctk.CTk):
 
         self.msg_in = ctk.CTkEntry(
             right,
-            placeholder_text="Написать в распределенный защищенный канал..."
+            placeholder_text="Сообщение без шифрования…"
         )
         self.msg_in.grid(row=1, column=0, sticky="ew", padx=(15, 5), pady=15)
         self.msg_in.bind("<Return>", lambda e: self.send_msg())
@@ -423,35 +493,71 @@ class BeautifulP2PApp(ctk.CTk):
         self.mods_textbox.configure(state="disabled")
 
     def start_server(self):
-        self.messenger = P2PMessenger(self.u_in.get(), int(self.p_in.get()))
-        self.messenger.node.gui_callback = self.on_message_received
+        name = self.u_in.get().strip()
+        try:
+            port = int(self.p_in.get())
+            if not 1 <= port <= 65535 or not 1 <= len(name) <= 64:
+                raise ValueError
+            self.messenger = P2PMessenger(name, port)
+        except ValueError:
+            messagebox.showerror("P2P", "Введите имя до 64 символов и порт от 1 до 65535.")
+            return
+        except OSError as exc:
+            messagebox.showerror("P2P", f"Не удалось открыть порт. {exc}")
+            return
+        self.messenger.node.gui_callback = self.events.put
         self.b_start.configure(state="disabled", text="Сервер работает", fg_color="#248046")
         self.b_dht.configure(state="normal")
-        self.b_send.configure(state="normal")
-        threading.Thread(target=self._ui_update_loop, daemon=True).start()
+        self._ui_update_loop()
 
-    def search_dht(self):
-        room = self.room_in.get().strip()
-        if room:
-            self.messenger.node.dht.announce_room(room)
+    def close_app(self):
+        if self.messenger:
+            self.messenger.node.stop()
+        self.destroy()
+
+    def connect_direct(self):
+        host, _, port = self.room_in.get().strip().rpartition(':')
+        if not host or not port.isdecimal() or len(port)>5 or not 1 <= int(port) <= 65535:
+            messagebox.showerror("P2P", "Пример адреса — 127.0.0.1:6882")
+            return
+        self.b_dht.configure(state="disabled")
+        def connect():
+            ok = self.messenger.connect_to_peer(host, int(port))
+            self.events.put(dict(type='connected', ok=ok))
+        threading.Thread(target=connect, daemon=True).start()
 
     def _ui_update_loop(self):
-        while True:
-            time.sleep(1)
-            peers = self.messenger.node.get_connected_peers()
+        # Tk and plugin callbacks must run on the GUI thread.
+        for _ in range(100):
+            try:
+                event = self.events.get_nowait()
+            except Empty:
+                break
+            if event['type'] == 'connected':
+                self.b_dht.configure(state="normal")
+                if not event['ok']:
+                    messagebox.showerror("P2P", "Не удалось подключиться. Проверьте адрес и порт.")
+            elif event['type'] == 'error':
+                messagebox.showerror("P2P", event['content'])
+            else:
+                self.on_message_received(event)
+        peers = self.messenger.node.get_connected_peers()
+        if peers != self.visible_peers:
+            self.visible_peers = peers
             for w in self.scr.winfo_children():
                 w.destroy()
-            for pid, p in peers.items():
-                btn = ctk.CTkButton(
-                    self.scr,
-                    text=f"👤 {p['name']}",
-                    fg_color="#2b2d31",
-                    anchor="w",
-                    command=lambda x=pid: self.select_peer(x)
-                )
+            if self.current_peer_id not in peers:
+                self.current_peer_id = None
+                self.b_send.configure(state="disabled")
+            for pid, peer in peers.items():
+                btn = ctk.CTkButton(self.scr, text=f"👤 {peer['name']}",
+                                    fg_color="#2b2d31", anchor="w",
+                                    command=lambda x=pid: self.select_peer(x))
                 btn.pack(fill="x", pady=2)
+        self.after(120, self._ui_update_loop)
 
     def select_peer(self, peer_id):
+        self.b_send.configure(state="normal")
         self.current_peer_id = peer_id
         self.refresh_chat()
 
@@ -462,6 +568,9 @@ class BeautifulP2PApp(ctk.CTk):
         if not t:
             return
 
+        if len(t) > 8000:
+            messagebox.showerror("P2P", "Максимум 8000 символов.")
+            return
         # Хук мододела перед отправкой
         self.plugin_manager.trigger_hook("before_send", t)
 
